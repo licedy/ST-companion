@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>陪伴助手 — SillyTavern &amp; TauriTavern 扩展发布页</title>
+  <meta name="description" content="记录你与角色的聊天楼数、字数、陪伴天数与每日日历足迹，支持分支与楼层去重及 TauriTavern 跨端同步。" />
+  <meta property="og:title" content="陪伴助手 — SillyTavern &amp; TauriTavern 扩展发布页" />
+  <meta property="og:description" content="记录你与角色的聊天楼数、字数、陪伴天数与每日日历足迹，支持分支与楼层去重及 TauriTavern 跨端同步。" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;600;700&family=Plus+Jakarta+Sans:wght@400;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --canvas: #fafafa;
+      --surface: #ffffff;
+      --border: #e5e7eb;
+      --text: #111827;
+      --muted: #52525b;
+      --subtle: #71717a;
+      --accent: #1e40af;
+      --accent-hover: #1e3a8a;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      background: var(--canvas);
+      color: var(--text);
+      font-family: "Plus Jakarta Sans", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 15px;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    /* 3-Zone Top Bar Contract */
+    .topbar-wrap {
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .topbar {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 16px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 32px;
+    }
+
+    .brand {
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    .nav-links a {
+      white-space: nowrap;
+      flex-shrink: 0;
+      transition: color 0.15s ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--text);
+      text-decoration: underline;
+      text-underline-offset: 4px;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 40px;
+      padding: 0 18px;
+      border-radius: 8px;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.12s ease;
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
+    }
+
+    .btn-primary:focus-visible,
+    .btn-secondary:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 40px;
+      padding: 0 16px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: border-color 0.15s ease;
+    }
+
+    .btn-secondary:hover {
+      border-color: #cbd5e1;
+    }
+
+    .container {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 56px 24px 80px;
+    }
+
+    /* Hero */
+    .hero {
+      padding-bottom: 48px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .meta-line {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--subtle);
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 16px;
+    }
+
+    .hero h1 {
+      margin: 0 0 16px;
+      font-size: clamp(2.25rem, 4vw, 3.25rem);
+      font-weight: 700;
+      line-height: 1.18;
+      letter-spacing: -0.03em;
+      max-width: 18ch;
+      text-wrap: balance;
+    }
+
+    .hero-lead {
+      margin: 0 0 28px;
+      max-width: 66ch;
+      font-size: 16px;
+      color: var(--muted);
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+    }
+
+    /* Sections */
+    .section {
+      padding: 48px 0;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .section:last-of-type {
+      border-bottom: none;
+    }
+
+    .section-title {
+      margin: 0 0 24px;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .feature-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    .feature-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+    }
+
+    .feature-card h3 {
+      margin: 0 0 8px;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .feature-card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14.5px;
+    }
+
+    /* Installation Paths */
+    .install-list {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .install-row {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .install-label {
+      font-size: 13px;
+      color: var(--subtle);
+      margin-bottom: 4px;
+    }
+
+    .code-line {
+      font-family: "JetBrains Mono", monospace;
+      font-size: 13.5px;
+      color: var(--text);
+      word-break: break-all;
+    }
+
+    /* Module Table */
+    .structure-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 13px;
+      line-height: 1.85;
+      color: var(--muted);
+      overflow-x: auto;
+    }
+
+    .structure-box strong {
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    footer {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 24px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--subtle);
+    }
+
+    @media (max-width: 760px) {
+      .nav-links {
+        display: none;
+      }
+      .feature-grid {
+        grid-template-columns: 1fr;
+      }
+      .install-row {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar-wrap">
+    <header class="topbar">
+      <a href="#top" class="brand">陪伴助手</a>
+      <nav class="nav-links" aria-label="页面导航">
+        <a href="#features">核心特性</a>
+        <a href="#install">安装路径</a>
+        <a href="#structure">目录结构</a>
+        <a href="/manifest.json" target="_blank" rel="noopener">清单文件</a>
+      </nav>
+      <a href="#install" class="btn-primary">查看部署说明</a>
+    </header>
+  </div>
+
+  <main id="top" class="container">
+    <section class="hero">
+      <div class="meta-line">
+        <span>SillyTavern &amp; TauriTavern 原生扩展</span>
+        <span aria-hidden="true">·</span>
+        <span>版本 2.0.0</span>
+        <span aria-hidden="true">·</span>
+        <span>零构建直装</span>
+      </div>
+      <h1>陪伴助手扩展插件发布页</h1>
+      <p class="hero-lead">
+        将角色陪伴统计、十款主题分享卡片、羁绊指数与陪伴日历融为一体。针对 TauriTavern 桌面与移动端深度适配，支持海量存档防卡死增量扫描、分支与楼层双去重，以及跨设备同步直接继承统计数据。
+      </p>
+      <div class="hero-actions">
+        <a href="/manifest.json" target="_blank" rel="noopener" class="btn-primary">查看 manifest.json</a>
+        <a href="/RULES.md" target="_blank" rel="noopener" class="btn-secondary">阅读开发规则 RULES.md</a>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <h2 class="section-title">核心特性</h2>
+      <div class="feature-grid">
+        <article class="feature-card">
+          <h3>01. TauriTavern 跨端同步直连</h3>
+          <p>所有配置、已删除聊天账本及预聚合统计与每日日历快照统一写入 extension_settings.companion_assistant，电脑端扫描一次后可通过 TT-Sync 在手机端零重扫直接继承。</p>
+        </article>
+        <article class="feature-card">
+          <h3>02. 大体量存档防卡死引擎</h3>
+          <p>采用单文件签名增量缓存、12ms 时间切片主线程让步与串行断点续扫机制，全局排行榜零全文下载，即使拥有数百张角色卡也能保持界面流畅响应且随时可中断。</p>
+        </article>
+        <article class="feature-card">
+          <h3>03. 分支与楼层双维度去重</h3>
+          <p>内置去除重复分支（支持合并平行支线独有剧情或仅保留最长主线）与 53 位指纹去除重复楼层开关，预聚合四套口径可在面板与日历间毫秒级无缝切换。</p>
+        </article>
+        <article class="feature-card">
+          <h3>04. 陪伴日历与十款分享卡片</h3>
+          <p>完整融合月历回看、全年柱状图、金银铜月度奖牌、最嗨皇冠日与一键跳转原聊天存档功能，并保留全部 10 款高清主题分享卡片、高级调色器与全局陪伴排行榜。</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="install" class="section">
+      <h2 class="section-title">安装与放置路径</h2>
+      <div class="install-list">
+        <div class="install-row">
+          <div>
+            <div class="install-label">酒馆扩展面板 Git 在线安装地址</div>
+            <div class="code-line" id="path-git">https://github.com/licedy/chat-stats</div>
+          </div>
+          <button type="button" class="btn-secondary" data-copy-target="path-git">复制链接</button>
+        </div>
+        <div class="install-row">
+          <div>
+            <div class="install-label">TauriTavern / SillyTavern 用户数据扩展目录（推荐跟随数据同步）</div>
+            <div class="code-line" id="path-data">data/default-user/extensions/ST-companion/</div>
+          </div>
+          <button type="button" class="btn-secondary" data-copy-target="path-data">复制路径</button>
+        </div>
+        <div class="install-row">
+          <div>
+            <div class="install-label">标准 SillyTavern 全局第三方扩展目录</div>
+            <div class="code-line" id="path-public">public/scripts/extensions/third-party/ST-companion/</div>
+          </div>
+          <button type="button" class="btn-secondary" data-copy-target="path-public">复制路径</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="structure" class="section">
+      <h2 class="section-title">模块化目录结构</h2>
+      <div class="structure-box">
+        <div><strong>manifest.json</strong> — 酒馆扩展注册清单（显示名称：陪伴助手）</div>
+        <div><strong>index.js</strong> — 插件主入口与宿主生命周期装配</div>
+        <div><strong>settings.html / styles.css / styles-calendar.css</strong> — 抽屉面板与陪伴日历隔离样式</div>
+        <div><strong>src/tauri-bridge.js</strong> — TauriTavern &amp; SillyTavern 双环境桥接、存档跳转与跨端图片保存</div>
+        <div><strong>src/storage.js</strong> — 跨端同步存储层、已删除聊天账本与原版旧数据无损迁移</div>
+        <div><strong>src/dedup.js &amp; src/scanner.js</strong> — 分支/楼层去重算法与防卡死时间切片增量扫描引擎</div>
+        <div><strong>src/calendar.js</strong> — 陪伴日历（月历、全年柱状图、皇冠与奖牌、一键跳转原存档）</div>
+        <div><strong>src/card-renderer.js / color-picker.js / bond-index.js / leaderboard.js</strong> — 十款分享卡片、调色器、羁绊指数与全局排行榜</div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>陪伴助手 (Companion Assistant) v2.0.0</span>
+    <span>此页面仅作为静态说明展示，实际运行请将仓库放置于酒馆 extensions 目录中加载。</span>
+  </footer>
+
+  <script>
+    document.querySelectorAll('[data-copy-target]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const targetId = btn.getAttribute('data-copy-target');
+        const text = document.getElementById(targetId)?.textContent?.trim();
+        if (!text) return;
+        try {
+          await navigator.clipboard.writeText(text);
+          const prev = btn.textContent;
+          btn.textContent = '已复制';
+          setTimeout(() => { btn.textContent = prev; }, 1400);
+        } catch {
+          btn.textContent = '请手动复制';
+        }
+      });
+    });
+  </script>
+</body>
+</html>

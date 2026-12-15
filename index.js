@@ -16,6 +16,8 @@ import {
   saveOrShareImage,
   copyImageToClipboard,
   exportJsonBackupFile,
+  syncHostThemeVars,
+  observeHostThemeChanges,
 } from './src/tauri-bridge.js';
 import {
   formatDateTimeCN,
@@ -283,6 +285,7 @@ import {
     currentPreviewFilename = filename || '陪伴卡片.png';
     currentPreviewIsGlobalRank = isGlobalRank;
 
+    syncHostThemeVars();
     updatePreviewModalTheme();
 
     const $container = $('#cas-preview-container');
@@ -478,6 +481,7 @@ import {
         return;
       }
 
+      syncHostThemeVars();
       $('#cas-advanced-character-name').text(`${charInfo.name} · 详细统计`);
       $('#cas-advanced-error').hide();
       $('#cas-advanced-content').hide();
@@ -626,10 +630,16 @@ import {
       });
     });
 
-    // 7. 全局陪伴排行榜
-    bindGlobalLeaderboardEvents((dataUrl, filename, isGlobal) => {
-      showPreviewModal(dataUrl, filename, isGlobal);
-    });
+    // 7. 全局陪伴排行榜（支持弹窗内去重开关与主面板双向联动）
+    bindGlobalLeaderboardEvents(
+      (dataUrl, filename, isGlobal) => {
+        showPreviewModal(dataUrl, filename, isGlobal);
+      },
+      () => {
+        syncSettingsToUI();
+        updateStatsUI();
+      }
+    );
 
     // 8. 设置模态框与去重开关（切换即刻 0ms 从四口径缓存重算面板！）
     function closeSettingsModal() {
@@ -638,6 +648,7 @@ import {
     }
 
     $('#cas-settings-btn').on('click', () => {
+      syncHostThemeVars();
       syncSettingsToUI();
       $('#cas-settings-modal').addClass('cas-modal-visible').show();
       $('body').addClass('cas-no-scroll');
@@ -731,6 +742,7 @@ import {
     }
 
     $('#cas-archive-manage-btn').on('click', () => {
+      syncHostThemeVars();
       renderArchiveManageList();
       $('#cas-archive-modal').addClass('cas-modal-visible').show();
     });
@@ -852,11 +864,14 @@ import {
         .appendTo('body');
 
       bindAllUIEvents();
+      syncHostThemeVars();
+      observeHostThemeChanges();
       syncSettingsToUI();
       bindHostLifecycleEvents();
 
-      // 延迟重试一次魔法棒菜单挂载（兼容部分酒馆扩展菜单晚于插件初始化的情况）
+      // 延迟重试一次魔法棒菜单挂载与主题重采样（兼容自定义美化 CSS 异步渲染完成后的实景取色）
       setTimeout(() => {
+        syncHostThemeVars();
         syncQuickCalendarLauncher(() => {
           syncSettingsToUI();
           updateStatsUI();

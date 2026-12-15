@@ -23,6 +23,6 @@
 
 ## 🛠 使用提示
 
-1. 将本插件放入 SillyTavern 或 TauriTavern 的 `extensions/third-party/` 目录下并刷新应用。
+1. 将本插件文件夹命名为 `ST-companion` 放入 SillyTavern 或 TauriTavern 的 `extensions/third-party/ST-companion/`（或 `data/default-user/extensions/ST-companion/`）目录下并刷新应用，也可通过酒馆扩展安装面板填入仓库地址 `https://github.com/licedy/chat-stats` 直接安装。
 2. 若此前使用过原版「羁绊助手」，可在 **陪伴助手 → 设置（齿轮图标）→ 数据迁移与备份** 中点击 **「一键迁移原版数据」** 或导入旧版备份 JSON。
 3. 开启「去除重复楼层」或首次打开「陪伴日历」时，点击刷新即可建立增量索引；后续仅扫描有新增消息的活跃存档。

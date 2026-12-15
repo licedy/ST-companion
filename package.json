@@ -1,0 +1,12 @@
+{
+  "name": "st-companion",
+  "version": "2.0.0",
+  "private": true,
+  "description": "SillyTavern & TauriTavern 原生扩展插件：陪伴助手（含极简静态发布说明页）",
+  "scripts": {
+    "dev": "node preview/server.mjs",
+    "start": "node preview/server.mjs",
+    "build": "node -e \"console.log('Native SillyTavern extension ready.')\"",
+    "lint": "node --check index.js && node --check preview/server.mjs"
+  }
+}

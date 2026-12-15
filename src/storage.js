@@ -601,6 +601,15 @@ export function mergeImportedBackup(data) {
       if (incCache.summary && !curCache.summary) {
         curCache.summary = incCache.summary;
       }
+      if (incCache.lbSnap && !curCache.lbSnap) {
+        curCache.lbSnap = incCache.lbSnap;
+      }
+      if (incCache.empty && !curCache.summary && !curCache.lbSnap) {
+        curCache.empty = true;
+      }
+      if (incCache.checkedStamp && !curCache.checkedStamp) {
+        curCache.checkedStamp = incCache.checkedStamp;
+      }
     }
   } else if (isLegacyV1) {
     for (const [avatar, v] of Object.entries(data.encounters || {})) {

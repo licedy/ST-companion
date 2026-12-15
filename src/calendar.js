@@ -1,5 +1,5 @@
 // 陪伴日历模块（融合自 ichiko00/tavern-calendar，全面接入增量同步缓存、分支/楼层去重与一键跳转存档）
-// 采用原生 Top-Layer <dialog id="cas-cal"> + visualViewport 动态视口同步，彻底免疫宿主 CSS transform 裁切
+// 采用原生 Top-Layer <dialog id="cas-cal"> + 自定义防闪退角色筛选菜单 + 全库流式增量上屏
 
 import {
   getAllCharacters,
@@ -7,6 +7,8 @@ import {
   getCharacterAvatarUrlByFile,
   jumpToCharacterChat,
   notifyToast,
+  syncHostThemeVars,
+  getHostThemeSnapshot,
 } from './tauri-bridge.js';
 import {
   toDayKey,
@@ -41,24 +43,30 @@ const calState = {
   month: new Date().getMonth() + 1, // 1..12
   selectedDay: toDayKey(new Date()),
   scopeAvatar: '',        // '' = 全部角色, '<avatar.png>' = 仅指定角色
+  scopeSearch: '',        // 角色下拉菜单搜索词
+  scopeMenuOpen: false,
   daysData: {},           // { "YYYY-MM-DD": { [avatar]: { name, avatar, user, char, first, last, files } } }
-  scannedChars: 0,
+  indexedChars: 0,
+  activeChars: 0,
+  totalChars: 0,
+  pendingChars: 0,
+  staleChars: 0,
   invalidDates: 0,
+  charOptions: [],        // [{ avatar, name, floors, daysCount }]
   lastStatusText: '',
   jumping: false,
 };
 
 /**
- * 为不同角色生成稳定、高辨识度的柔和色相
+ * 为不同角色生成跟随当前浅色/深色酒馆主题的莫兰迪柔和标签配色
  */
-function getCharColorHsl(avatarKey) {
+function getCharChipStyleVars(avatarKey) {
   const hue = hash53(String(avatarKey || 'default')) % 360;
-  return `hsl(${hue}, 72%, 62%)`;
-}
-
-function getCharColorBg(avatarKey) {
-  const hue = hash53(String(avatarKey || 'default')) % 360;
-  return `hsla(${hue}, 72%, 56%, 0.16)`;
+  const { isLight } = getHostThemeSnapshot();
+  if (isLight) {
+    return `--char-color:hsl(${hue}, 44%, 36%);--char-dot:hsl(${hue}, 50%, 58%);--char-bg:hsla(${hue}, 48%, 62%, 0.15);--char-border:hsla(${hue}, 42%, 58%, 0.28);`;
+  }
+  return `--char-color:hsl(${hue}, 62%, 78%);--char-dot:hsl(${hue}, 60%, 64%);--char-bg:hsla(${hue}, 56%, 56%, 0.18);--char-border:hsla(${hue}, 54%, 62%, 0.28);`;
 }
 
 function clampYear(y) {
@@ -123,8 +131,13 @@ function attachVisualViewportSync(dlg) {
 function reloadCalendarFromSyncCache(autoLocateLatest = false) {
   const snap = buildCalendarDaysFromCache(calState.scopeAvatar);
   calState.daysData = snap.days || {};
-  calState.scannedChars = snap.scannedChars || 0;
+  calState.indexedChars = snap.indexedChars || 0;
+  calState.activeChars = snap.activeChars || 0;
+  calState.totalChars = snap.totalChars || 0;
+  calState.pendingChars = snap.pendingChars || 0;
+  calState.staleChars = snap.staleChars || 0;
   calState.invalidDates = snap.invalidDates || 0;
+  calState.charOptions = snap.charOptions || [];
 
   const allDayKeys = Object.keys(calState.daysData).sort();
   if (autoLocateLatest && allDayKeys.length > 0) {
@@ -154,7 +167,7 @@ function computeMonthMetrics(year, month) {
   let activeDays = 0;
   let busiestDayKey = '';
   let busiestDayFloors = 0;
-  const charTotals = new Map(); // avatar -> { avatar, name, floors }
+  const charTotals = new Map();
 
   for (const [dayKey, charMap] of Object.entries(calState.daysData)) {
     if (!dayKey.startsWith(prefix)) continue;
@@ -241,7 +254,6 @@ function computeYearMetrics(year) {
   const activeMonths = months.filter(m => m.floors > 0).length;
   const maxMonthFloors = Math.max(0, ...months.map(m => m.floors));
 
-  // 为全年楼层最高的前 3 个活跃月份颁发金银铜牌
   const sortedActiveMonths = months
     .filter(m => m.floors > 0)
     .slice()
@@ -266,6 +278,7 @@ function computeYearMetrics(year) {
 
 /**
  * 构建并确保 <dialog id="cas-cal"> 挂载于 document.documentElement
+ * 注意：彻底弃用原生 <select>（修复 Chromium/Tauri 下原生下拉弹窗关闭误触发 <dialog> backdrop click 导致日历闪退）
  */
 function ensureCalendarDialog() {
   if (dialogEl && document.documentElement.contains(dialogEl)) {
@@ -299,7 +312,7 @@ function ensureCalendarDialog() {
         </div>
       </header>
 
-      <!-- 工具控制栏：日期导航 + 角色筛选 + 去重联动 -->
+      <!-- 工具控制栏：日期导航 + 自定义防闪退角色筛选菜单 + 去重联动 -->
       <div class="cas-cal-toolbar">
         <div class="cas-cal-nav-group">
           <button type="button" id="cas-cal-prev" class="cas-cal-nav-btn" title="上一页">‹</button>
@@ -316,9 +329,21 @@ function ensureCalendarDialog() {
         </div>
 
         <div class="cas-cal-filter-group">
-          <select id="cas-cal-scope" class="cas-cal-select" title="筛选展示范围">
-            <option value="">全部角色</option>
-          </select>
+          <div id="cas-cal-scope-wrap" class="cas-cal-scope-wrap">
+            <button type="button" id="cas-cal-scope-btn" class="cas-cal-scope-btn" aria-haspopup="listbox" aria-expanded="false">
+              <i class="fa-solid fa-users cas-cal-scope-icon"></i>
+              <span id="cas-cal-scope-label" class="cas-cal-scope-label">全部角色</span>
+              <i class="fa-solid fa-chevron-down cas-cal-scope-arrow"></i>
+            </button>
+            <div id="cas-cal-scope-menu" class="cas-cal-scope-menu" style="display: none;">
+              <div class="cas-cal-scope-search-box">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input type="text" id="cas-cal-scope-search" placeholder="搜索有聊天记录的角色..." autocomplete="off" />
+              </div>
+              <div id="cas-cal-scope-list" class="cas-cal-scope-list" role="listbox"></div>
+            </div>
+          </div>
+
           <label class="cas-cal-dedup-toggle" title="与陪伴助手设置实时联动：合并分支公共前置楼层并剔除刷屏重复楼层">
             <input type="checkbox" id="cas-cal-dedup-chk" />
             <span>合并重复分支/楼层</span>
@@ -326,7 +351,7 @@ function ensureCalendarDialog() {
         </div>
       </div>
 
-      <!-- 增量扫描进度条（仅扫描时显示，带随时停止按钮） -->
+      <!-- 增量扫描进度条（仅在首次/有新存档增量整理时显示，带随时停止按钮） -->
       <div id="cas-cal-progress-wrap" class="cas-cal-progress-wrap" style="display: none;">
         <div class="cas-cal-progress-info">
           <span id="cas-cal-progress-text">正在增量整理聊天记录...</span>
@@ -361,7 +386,7 @@ function ensureCalendarDialog() {
       <footer class="cas-cal-footer">
         <div id="cas-cal-status" class="cas-cal-status"></div>
         <div class="cas-cal-footer-btns">
-          <button type="button" id="cas-cal-refresh" class="cas-cal-refresh-btn" title="仅扫描新增或变动过的聊天存档">
+          <button type="button" id="cas-cal-refresh" class="cas-cal-refresh-btn" title="检查并同步新增或变动过的聊天存档">
             <i class="fa-solid fa-arrows-rotate"></i> 增量刷新
           </button>
         </div>
@@ -376,29 +401,125 @@ function ensureCalendarDialog() {
 }
 
 /**
- * 渲染范围下拉框（全部角色 vs 当前选中角色）
+ * 获取指定 avatar 对应的角色显示名
  */
-function refreshScopeSelector() {
+function resolveCharNameByAvatar(avatar) {
+  if (!avatar) return '全部角色';
+  const opt = calState.charOptions.find(o => o.avatar === avatar);
+  if (opt?.name) return opt.name;
+  const live = getAllCharacters().find(c => c?.avatar === avatar);
+  if (live?.name) return live.name;
+  return avatar.replace(/\.png$/i, '');
+}
+
+/**
+ * 渲染自定义角色范围选择器按钮与下拉菜单列表
+ */
+function renderScopeDropdown() {
   if (!dialogEl) return;
-  const select = dialogEl.querySelector('#cas-cal-scope');
-  if (!select) return;
+  const btn = dialogEl.querySelector('#cas-cal-scope-btn');
+  const labelEl = dialogEl.querySelector('#cas-cal-scope-label');
+  const iconEl = btn?.querySelector('.cas-cal-scope-icon');
+  const listEl = dialogEl.querySelector('#cas-cal-scope-list');
+  if (!btn || !labelEl || !listEl) return;
 
-  const curChar = getCurrentCharacterInfo();
-  const prevVal = calState.scopeAvatar;
-  let html = '<option value="">全部角色</option>';
-
-  if (curChar && curChar.avatar) {
-    html += `<option value="${escapeHtml(curChar.avatar)}">仅当前：${escapeHtml(curChar.name)}</option>`;
-  } else if (prevVal) {
-    html += `<option value="${escapeHtml(prevVal)}">仅指定角色</option>`;
+  if (!calState.scopeAvatar) {
+    labelEl.textContent = calState.activeChars > 0
+      ? `全部角色 (${calState.activeChars})`
+      : '全部角色';
+    if (iconEl) iconEl.className = 'fa-solid fa-users cas-cal-scope-icon';
+  } else {
+    labelEl.textContent = resolveCharNameByAvatar(calState.scopeAvatar);
+    if (iconEl) iconEl.className = 'fa-solid fa-user cas-cal-scope-icon';
   }
 
-  select.innerHTML = html;
-  if (prevVal && Array.from(select.options).some(o => o.value === prevVal)) {
-    select.value = prevVal;
-  } else {
-    calState.scopeAvatar = '';
-    select.value = '';
+  const kw = calState.scopeSearch.trim().toLowerCase();
+  const curChar = getCurrentCharacterInfo();
+  const itemsHtml = [];
+
+  // 1. 全部角色选项
+  if (!kw || '全部角色'.includes(kw)) {
+    const isAct = calState.scopeAvatar === '';
+    const subBadge = calState.activeChars > 0
+      ? `${calState.activeChars} 位有记录`
+      : `共 ${calState.totalChars} 位`;
+    itemsHtml.push(`
+      <button type="button" class="cas-cal-scope-item ${isAct ? 'is-active' : ''}" data-scope-val="">
+        <span class="cas-cal-scope-item-main">
+          <i class="fa-solid fa-layer-group"></i>
+          <span>全部角色</span>
+        </span>
+        <span class="cas-cal-scope-item-badge">${escapeHtml(subBadge)}</span>
+      </button>
+    `);
+  }
+
+  // 2. 当前打开的角色快捷置顶
+  if (curChar?.avatar) {
+    const curName = curChar.name || curChar.avatar.replace(/\.png$/i, '');
+    if (!kw || curName.toLowerCase().includes(kw)) {
+      const isAct = calState.scopeAvatar === curChar.avatar;
+      const curOpt = calState.charOptions.find(o => o.avatar === curChar.avatar);
+      const badge = curOpt ? `${curOpt.floors} 楼` : '当前角色';
+      itemsHtml.push(`
+        <button type="button" class="cas-cal-scope-item ${isAct ? 'is-active' : ''}" data-scope-val="${escapeHtml(curChar.avatar)}">
+          <span class="cas-cal-scope-item-main">
+            <i class="fa-solid fa-star"></i>
+            <span>当前：${escapeHtml(curName)}</span>
+          </span>
+          <span class="cas-cal-scope-item-badge">${escapeHtml(badge)}</span>
+        </button>
+      `);
+    }
+  }
+
+  // 3. 所有已索引到有效对话足迹的角色列表（按总楼数降序）
+  const filteredChars = calState.charOptions.filter(o => {
+    if (curChar?.avatar && o.avatar === curChar.avatar && !kw) return false;
+    if (!kw) return true;
+    return o.name.toLowerCase().includes(kw);
+  });
+
+  if (filteredChars.length > 0) {
+    itemsHtml.push(`<div class="cas-cal-scope-divider">有相伴足迹的角色（${filteredChars.length}）</div>`);
+    for (const item of filteredChars) {
+      const isAct = calState.scopeAvatar === item.avatar;
+      itemsHtml.push(`
+        <button type="button" class="cas-cal-scope-item ${isAct ? 'is-active' : ''}" data-scope-val="${escapeHtml(item.avatar)}">
+          <span class="cas-cal-scope-item-main">
+            <span class="cas-cal-scope-dot" style="${getCharChipStyleVars(item.avatar)}"></span>
+            <span>${escapeHtml(item.name)}</span>
+          </span>
+          <span class="cas-cal-scope-item-badge">${item.floors} 楼 · ${item.daysCount} 天</span>
+        </button>
+      `);
+    }
+  } else if (kw && itemsHtml.length === 0) {
+    itemsHtml.push(`<div class="cas-cal-scope-empty">未找到匹配「${escapeHtml(calState.scopeSearch)}」的有记录角色</div>`);
+  } else if (calState.pendingChars > 0) {
+    itemsHtml.push(`<div class="cas-cal-scope-empty">正在后台整理其余 ${calState.pendingChars} 位角色...</div>`);
+  }
+
+  listEl.innerHTML = itemsHtml.join('');
+}
+
+function toggleScopeMenu(forceOpen) {
+  if (!dialogEl) return;
+  const menu = dialogEl.querySelector('#cas-cal-scope-menu');
+  const btn = dialogEl.querySelector('#cas-cal-scope-btn');
+  const searchInput = dialogEl.querySelector('#cas-cal-scope-search');
+  if (!menu || !btn) return;
+
+  const next = typeof forceOpen === 'boolean' ? forceOpen : !calState.scopeMenuOpen;
+  calState.scopeMenuOpen = next;
+  menu.style.display = next ? '' : 'none';
+  btn.setAttribute('aria-expanded', next ? 'true' : 'false');
+  btn.classList.toggle('is-open', next);
+
+  if (next) {
+    calState.scopeSearch = '';
+    if (searchInput) searchInput.value = '';
+    renderScopeDropdown();
   }
 }
 
@@ -409,7 +530,6 @@ function renderCalendarUI() {
   if (!dialogEl) return;
   const settings = getSettings();
 
-  // 1. 同步顶栏视图分段按钮与输入框
   dialogEl.querySelectorAll('.cas-cal-seg-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.calView === calState.view);
   });
@@ -425,6 +545,8 @@ function renderCalendarUI() {
   if (dedupChk) {
     dedupChk.checked = Boolean(settings.dedupBranches || settings.dedupFloors);
   }
+
+  renderScopeDropdown();
 
   const monthSec = dialogEl.querySelector('#cas-cal-month-section');
   const yearSec = dialogEl.querySelector('#cas-cal-year-section');
@@ -454,12 +576,17 @@ function renderMonthView() {
   const { year, month } = calState;
   const metrics = computeMonthMetrics(year, month);
 
-  // 月度概览 + Top3 角色奖牌条
   if (metrics.totalFloors === 0) {
-    if (calState.scannedChars === 0 && getAllCharacters().length > 0) {
+    if (calState.pendingChars > 0 && isScanActive('calendar')) {
       podiumEl.innerHTML = `
         <div class="cas-cal-podium-empty">
-          <span>尚未建立日历索引，正在准备增量整理（也可随时点击右下角「增量刷新」）</span>
+          <span>正在整理全库角色聊天记录（已索引 ${calState.indexedChars}/${calState.totalChars} 位），发现足迹后将实时上屏...</span>
+        </div>
+      `;
+    } else if (calState.indexedChars === 0 && calState.totalChars > 0) {
+      podiumEl.innerHTML = `
+        <div class="cas-cal-podium-empty">
+          <span>尚未建立日历索引，请点击右下角「增量刷新」整理全部角色足迹</span>
         </div>
       `;
     } else {
@@ -471,7 +598,7 @@ function renderMonthView() {
     }
   } else {
     const topChips = metrics.rankedChars.slice(0, 3).map((c, idx) => `
-      <span class="cas-cal-podium-chip" style="--char-color:${getCharColorHsl(c.avatar)};--char-bg:${getCharColorBg(c.avatar)};">
+      <span class="cas-cal-podium-chip" style="${getCharChipStyleVars(c.avatar)}">
         <span class="cas-cal-medal">${MEDALS[idx]}</span>
         <span class="cas-cal-podium-name">${escapeHtml(c.name)}</span>
         <span class="cas-cal-podium-count">${c.floors} 楼</span>
@@ -486,10 +613,9 @@ function renderMonthView() {
     `;
   }
 
-  // 计算当月网格（周一为首列）
   const firstDayOfMonth = new Date(year, month - 1, 1);
   const daysInMonth = new Date(year, month, 0).getDate();
-  const startOffset = (firstDayOfMonth.getDay() + 6) % 7; // 周一=0 .. 周日=6
+  const startOffset = (firstDayOfMonth.getDay() + 6) % 7;
   const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
   const todayKey = toDayKey(new Date());
 
@@ -544,7 +670,7 @@ function renderMonthView() {
     const visibleChips = charEntries.slice(0, 3).map(r => {
       const medal = !isOutside ? (metrics.medalMap.get(r.avatar) || '') : '';
       return `
-        <div class="cas-cal-chip" style="--char-color:${getCharColorHsl(r.avatar)};--char-bg:${getCharColorBg(r.avatar)};" title="${escapeHtml(r.name)}: ${r.total} 楼">
+        <div class="cas-cal-chip" style="${getCharChipStyleVars(r.avatar)}" title="${escapeHtml(r.name)}: ${r.total} 楼">
           <span class="cas-cal-chip-dot"></span>
           <span class="cas-cal-chip-name">${medal ? `${medal}` : ''}${escapeHtml(r.name)}</span>
           <span class="cas-cal-chip-num">${r.total}</span>
@@ -638,7 +764,7 @@ function renderAgendaPane() {
     `).join('');
 
     return `
-      <div class="cas-cal-agenda-card" style="--char-color:${getCharColorHsl(rec.avatar)};--char-bg:${getCharColorBg(rec.avatar)};">
+      <div class="cas-cal-agenda-card" style="${getCharChipStyleVars(rec.avatar)}">
         <div class="cas-cal-agenda-card-top">
           <img class="cas-cal-agenda-avatar" src="${escapeHtml(avatarUrl)}" onerror="this.src='../img/char-default.png'" alt="" />
           <div class="cas-cal-agenda-meta">
@@ -741,23 +867,25 @@ function renderFooterStatus() {
     return;
   }
 
-  const totalChars = getAllCharacters().length;
   const activeDaysCount = Object.keys(calState.daysData).length;
   const settings = getSettings();
   const dedupLabel = (settings.dedupBranches || settings.dedupFloors) ? '已开启去重' : '原始不去重';
 
-  if (calState.scannedChars === 0) {
-    statusEl.textContent = `共 ${totalChars} 位角色 · 尚未建立日历缓存，请点击右侧「增量刷新」`;
+  if (calState.indexedChars === 0 && calState.totalChars > 0) {
+    statusEl.textContent = `共 ${calState.totalChars} 位角色 · 正在准备增量整理日历足迹...`;
   } else {
+    const scopeHint = calState.scopeAvatar
+      ? `当前筛选：${resolveCharNameByAvatar(calState.scopeAvatar)}`
+      : `已索引 ${calState.indexedChars}/${calState.totalChars} 位角色（${calState.activeChars} 位有记录）`;
     const invHint = calState.invalidDates > 0 ? ` · 忽略无时间戳消息 ${calState.invalidDates} 条` : '';
-    statusEl.textContent = `已索引 ${calState.scannedChars} 位角色 · 累计活跃 ${activeDaysCount} 天 · ${dedupLabel}${invHint}`;
+    statusEl.textContent = `${scopeHint} · 累计活跃 ${activeDaysCount} 天 · ${dedupLabel}${invHint}`;
   }
 }
 
 /**
- * 执行增量日历扫描（支持实时进度显示与随时停止保留断点）
+ * 执行增量日历扫描（支持实时进度显示、流式上屏与随时停止保留断点）
  */
-async function runCalendarIncrementalScan(autoLocateAfter = false) {
+async function runCalendarIncrementalScan(autoLocateAfter = false, showBarImmediately = true) {
   if (!dialogEl || isScanActive('calendar')) return;
 
   const progressWrap = dialogEl.querySelector('#cas-cal-progress-wrap');
@@ -765,36 +893,44 @@ async function runCalendarIncrementalScan(autoLocateAfter = false) {
   const progressBar = dialogEl.querySelector('#cas-cal-progress-bar');
   const refreshBtn = dialogEl.querySelector('#cas-cal-refresh');
 
-  progressWrap.style.display = '';
-  progressBar.style.width = '2%';
-  progressText.textContent = '正在准备比对增量存档...';
+  if (showBarImmediately) {
+    progressWrap.style.display = '';
+    progressBar.style.width = '2%';
+    progressText.textContent = '正在快速筛查全库角色存档...';
+  }
   refreshBtn.disabled = true;
 
   try {
     const res = await scanAllForCalendar({
-      filterAvatar: calState.scopeAvatar,
+      filterAvatar: '', // 始终补齐整库未索引角色，确保切换任意角色或全部角色均完整展示
       forceRescan: false,
       onProgress: (pct, text) => {
         if (!dialogEl) return;
+        if (showBarImmediately || pct < 100) {
+          progressWrap.style.display = '';
+        }
         progressBar.style.width = `${pct}%`;
         progressText.textContent = text;
+      },
+      onBatchUpdated: () => {
+        if (!dialogEl) return;
+        const hadNoDays = Object.keys(calState.daysData).length === 0;
+        reloadCalendarFromSyncCache(autoLocateAfter && hadNoDays);
+        renderCalendarUI();
       },
     });
 
     reloadCalendarFromSyncCache(autoLocateAfter);
 
     if (res.aborted) {
-      calState.lastStatusText = '已停止扫描（已完成的角色进度已自动保存，下次点击增量刷新可继续）';
-    } else if (res.readFiles === 0) {
-      calState.lastStatusText = `已是最新状态（全部 ${res.skippedFiles} 个存档均命中同步/增量缓存）`;
-    } else {
-      calState.lastStatusText = `增量整理完成：新读取 ${res.readFiles} 个存档，跳过未变动 ${res.skippedFiles} 个存档` +
-        (res.errors > 0 ? `（${res.errors} 个读取跳过）` : '');
+      calState.lastStatusText = `已暂停整理（已完成 ${calState.indexedChars}/${calState.totalChars} 位角色，进度已保存，下次自动续扫）`;
+    } else if (res.readFiles > 0) {
+      calState.lastStatusText = '';
     }
     renderCalendarUI();
   } catch (err) {
     console.warn('[CompanionAssistant] Calendar scan error:', err);
-    calState.lastStatusText = '扫描过程中遇到异常，已保存已完成部分';
+    calState.lastStatusText = '整理过程中遇到网络波动，已自动保存已完成角色进度';
     reloadCalendarFromSyncCache(false);
     renderCalendarUI();
   } finally {
@@ -809,7 +945,11 @@ async function runCalendarIncrementalScan(autoLocateAfter = false) {
  * 绑定日历弹窗内的所有交互事件
  */
 function bindCalendarDialogEvents(dlg) {
+  const shell = dlg.querySelector('.cas-cal-shell');
+  const scopeWrap = dlg.querySelector('#cas-cal-scope-wrap');
+
   const closeDialog = () => {
+    toggleScopeMenu(false);
     cancelScopedScan('calendar');
     if (viewportCleanup) viewportCleanup();
     if (dlg.open) dlg.close();
@@ -817,14 +957,71 @@ function bindCalendarDialogEvents(dlg) {
 
   dlg.querySelector('#cas-cal-close').addEventListener('click', closeDialog);
 
-  // 点击遮罩空白区域关闭
-  dlg.addEventListener('click', (e) => {
-    if (e.target === dlg) closeDialog();
+  // 严格防误触遮罩关闭：仅当按下和抬起都真实位于 .cas-cal-shell 矩形框外部时才关闭弹窗
+  let backdropPointerDownOutside = false;
+  dlg.addEventListener('pointerdown', (e) => {
+    if (calState.scopeMenuOpen && scopeWrap && !scopeWrap.contains(e.target)) {
+      toggleScopeMenu(false);
+      backdropPointerDownOutside = false;
+      return;
+    }
+    if (!shell) {
+      backdropPointerDownOutside = false;
+      return;
+    }
+    const rect = shell.getBoundingClientRect();
+    const insideShell =
+      shell.contains(e.target) ||
+      (e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom);
+    backdropPointerDownOutside = !insideShell && e.clientX > 0 && e.clientY > 0;
+  });
+
+  dlg.addEventListener('pointerup', (e) => {
+    if (!backdropPointerDownOutside || !shell) return;
+    backdropPointerDownOutside = false;
+    const rect = shell.getBoundingClientRect();
+    const outsideShell =
+      !shell.contains(e.target) &&
+      e.clientX > 0 &&
+      e.clientY > 0 &&
+      (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom);
+    if (outsideShell) {
+      closeDialog();
+    }
   });
 
   dlg.addEventListener('close', () => {
+    toggleScopeMenu(false);
     cancelScopedScan('calendar');
     if (viewportCleanup) viewportCleanup();
+  });
+
+  // 自定义角色范围筛选下拉框交互
+  dlg.querySelector('#cas-cal-scope-btn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleScopeMenu();
+  });
+
+  dlg.querySelector('#cas-cal-scope-search').addEventListener('input', (e) => {
+    calState.scopeSearch = e.target.value || '';
+    renderScopeDropdown();
+  });
+
+  dlg.querySelector('#cas-cal-scope-list').addEventListener('click', (e) => {
+    const itemBtn = e.target.closest('.cas-cal-scope-item');
+    if (!itemBtn) return;
+    e.stopPropagation();
+    const nextVal = itemBtn.dataset.scopeVal || '';
+    calState.scopeAvatar = nextVal;
+    calState.lastStatusText = '';
+    toggleScopeMenu(false);
+    reloadCalendarFromSyncCache(true);
+    renderCalendarUI();
+
+    // 若切回全部角色且仍有未索引完的角色，自动继续补齐剩余角色
+    if (!nextVal && calState.pendingChars > 0 && !isScanActive('calendar')) {
+      runCalendarIncrementalScan(false, true);
+    }
   });
 
   // 视图切换：月历 / 全年
@@ -894,14 +1091,6 @@ function bindCalendarDialogEvents(dlg) {
   yearInput.addEventListener('change', applyYearInput);
   monthInput.addEventListener('change', applyMonthInput);
 
-  // 范围切换（全部角色 / 仅当前角色）
-  dlg.querySelector('#cas-cal-scope').addEventListener('change', (e) => {
-    calState.scopeAvatar = e.target.value || '';
-    calState.lastStatusText = '';
-    reloadCalendarFromSyncCache(true);
-    renderCalendarUI();
-  });
-
   // 去重快捷开关（0ms 切换预聚合的四口径缓存，同时联动主面板）
   dlg.querySelector('#cas-cal-dedup-chk').addEventListener('change', (e) => {
     const enabled = Boolean(e.target.checked);
@@ -920,7 +1109,7 @@ function bindCalendarDialogEvents(dlg) {
   // 增量刷新与随时停止
   dlg.querySelector('#cas-cal-refresh').addEventListener('click', () => {
     calState.lastStatusText = '';
-    runCalendarIncrementalScan(false);
+    runCalendarIncrementalScan(false, true);
   });
 
   dlg.querySelector('#cas-cal-stop-btn').addEventListener('click', () => {
@@ -983,23 +1172,22 @@ function bindCalendarDialogEvents(dlg) {
 
 /**
  * 打开陪伴日历主弹窗
- * - 若已有同步缓存（包括 PC 扫完同步到手机），0ms 直接展示，不发任何网络请求！
- * - 若本地与同步层完全为空（首次使用），自动启动带时间切片和「停止」按钮的温和增量扫描。
+ * - 自动同步酒馆当前美化主题色，100% 不透明不透底
+ * - 已有缓存立即 0ms 渲染；若库内尚有未索引的其他角色（pendingChars > 0），自动并发补齐并流式实时上屏！
  */
 export async function openCompanionCalendar(options = {}) {
   if (options.onSettingsSync) {
     externalOnSettingsSync = options.onSettingsSync;
   }
 
+  syncHostThemeVars();
   const dlg = ensureCalendarDialog();
-  refreshScopeSelector();
+  toggleScopeMenu(false);
 
   if (options.defaultCurrentChar) {
     const cur = getCurrentCharacterInfo();
     if (cur?.avatar) {
       calState.scopeAvatar = cur.avatar;
-      const sel = dlg.querySelector('#cas-cal-scope');
-      if (sel) sel.value = cur.avatar;
     }
   }
 
@@ -1012,14 +1200,19 @@ export async function openCompanionCalendar(options = {}) {
   }
   attachVisualViewportSync(dlg);
 
-  // 首次完全无任何索引数据时自动启动温和增量整理（用户随时可点停止或关闭）
-  if (calState.scannedChars === 0 && getAllCharacters().length > 0) {
-    runCalendarIncrementalScan(true);
+  // 关键修复：只要库内还有尚未建立索引的角色（即使当前角色 1/570 已扫过），自动流式补齐其余全部角色！
+  // 若全库已索引完毕（pendingChars === 0）且仅有 1~2 位活跃角色需校验新消息，则后台静默快速同步不闪进度条
+  if (calState.totalChars > 0 && !isScanActive('calendar')) {
+    if (calState.pendingChars > 0) {
+      runCalendarIncrementalScan(calState.activeChars <= 1, true);
+    } else if (calState.staleChars > 0) {
+      runCalendarIncrementalScan(false, false);
+    }
   }
 }
 
 /**
- * 在酒馆输入栏左侧魔法棒快捷菜单 (#extensionsMenu) 挂载或更新「📅 陪伴日历」入口
+ * 在酒馆输入栏左侧魔法棒快捷菜单 (#extensionsMenu) 挂载或更新「陪伴日历」入口
  */
 export function syncQuickCalendarLauncher(onSettingsSync = null) {
   if (onSettingsSync) {

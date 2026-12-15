@@ -1,8 +1,10 @@
 // 分支与楼层去重算法核心模块
 // 1. 高速 53 位安全整数哈希 (cyrb53)，不在内存驻留聊天正文，彻底避免大档 OOM
 // 2. 正文标签清洗 + CJK/英文词数统计合并单趟扫描（带纯文本短路提速）
-// 3. 分支血缘识别（兼容 chat_metadata.main_chat、文件名规则及 TauriTavern 无 metadata 下的前序消息血缘指纹）
+// 3. 分支血缘识别（兼容 chat_metadata.main_chat、已删根存档兄弟分支、ST 时间戳分支命名规则及前序消息血缘指纹）
 // 4. 楼层去重指纹（支持跨分支公共前置楼层去重 + 同对话重复楼层去重，内置极短句时间戳防误伤保护）
+
+import { parseTimeFromFilename } from './date-utils.js';
 
 /**
  * 高速 53-bit 字符串哈希，返回安全整数 Number（仅占 8 Bytes）
@@ -94,23 +96,40 @@ export function computeBranchLineageHash(floorHashes) {
 }
 
 /**
+ * 判断存档名是否为 SillyTavern 自动生成的标准 Branch / Checkpoint 分支文件名
+ * 例如：
+ * - "角色名 - 2026-12-13@23h45m21s881ms - Branch #1"
+ * - "Branch #2 - 2026-12-13@23h45m21s881ms"
+ * - "父存档名 - Checkpoint #3"
+ */
+export function isExplicitBranchFileName(fileId) {
+  const id = String(fileId || '').replace(/\.jsonl?$/i, '').trim();
+  if (!id) return false;
+  return (
+    /\s-\s(?:Branch|Checkpoint)\s*#\d+/i.test(id) ||
+    /^(?:Branch|Checkpoint)\s*#\d+\s*-/i.test(id)
+  );
+}
+
+/**
  * 推断单个聊天的父聊天 ID（基于 metadata.main_chat 或文件名命名模式）
  */
 export function inferParentChatId(chat, idsInList) {
   const meta = chat?.chat_metadata;
   if (meta && typeof meta === 'object' && meta.main_chat) {
-    return String(meta.main_chat).replace(/\.jsonl?$/i, '');
+    const mc = String(meta.main_chat).replace(/\.jsonl?$/i, '').trim();
+    if (mc) return mc;
   }
 
-  const id = String(chat?.file_name || '').replace(/\.jsonl?$/i, '');
+  const id = String(chat?.file_name || '').replace(/\.jsonl?$/i, '').trim();
   if (!id || !idsInList) return null;
 
   // 1. 标准 ST 检查点/分支后缀: "父名 - Checkpoint #n" / "父名 - Branch #n"
-  let m = id.match(/^(.+) - (?:Checkpoint|Branch)\s*#\d+$/i);
+  let m = id.match(/^(.+?)\s*-\s*(?:Checkpoint|Branch)\s*#\d+.*$/i);
   if (m && idsInList.has(m[1])) return m[1];
 
   // 2. 旧版前缀: "Checkpoint #n - 父名" / "Branch #n - 父名"
-  m = id.match(/^(?:Checkpoint|Branch)\s*#\d+ - (.+)$/i);
+  m = id.match(/^(?:Checkpoint|Branch)\s*#\d+\s*-\s*(.+)$/i);
   if (m && idsInList.has(m[1])) return m[1];
 
   // 3. 常见副本后缀: "父名 (1)" / "父名 - 副本" / "父名_copy"
@@ -122,8 +141,10 @@ export function inferParentChatId(chat, idsInList) {
 
 /**
  * 对角色聊天列表执行「重复分支去重」：
- * - 第一层：沿父链（metadata.main_chat / 文件名推断）追根归并同一家族
- * - 第二层：若提供了文件缓存快照 (filesCacheMap)，利用前序互动血缘指纹 (headHash) 将改过名的同源分支一并归并
+ * - 第一层：沿父链（metadata.main_chat / 文件名推断）追根归并同一家族（即便原根档已删，同源兄弟分支仍归并）
+ * - 第二层：若后端列表未返回 main_chat 且文件名为 ST 新时间戳格式（"角色 - 新时间 - Branch #1"），
+ *   自动关联到创建不晚于该分支时间的最近非分支主线档
+ * - 第三层：若提供了文件缓存快照 (filesCacheMap)，利用前序互动血缘指纹 (headHash) 将改过名的同源分支一并归并
  * - 家族代表选举：每个家族仅保留楼层数 (chat_items) 最高的一份（同楼数优先根聊天，结果稳定）
  */
 export function filterDuplicateBranchChats(chats, filesCacheMap = null) {
@@ -131,10 +152,20 @@ export function filterDuplicateBranchChats(chats, filesCacheMap = null) {
 
   const byId = new Map();
   for (const c of chats) {
-    const id = String(c?.file_name || '').replace(/\.jsonl?$/i, '');
+    const id = String(c?.file_name || '').replace(/\.jsonl?$/i, '').trim();
     if (id) byId.set(id, c);
   }
   const allIds = new Set(byId.keys());
+
+  // 预提取所有非分支主线存档的时间戳，供无 main_chat 的时间戳型 "Branch #N" 找回最近父主线
+  const nonBranchRoots = [];
+  for (const [id] of byId.entries()) {
+    if (!isExplicitBranchFileName(id)) {
+      const ts = parseTimeFromFilename(id)?.dateObject?.getTime() ?? null;
+      nonBranchRoots.push({ id, ts });
+    }
+  }
+  nonBranchRoots.sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0));
 
   // 1. 父链追根
   function rootOf(id) {
@@ -143,14 +174,41 @@ export function filterDuplicateBranchChats(chats, filesCacheMap = null) {
     while (!seen.has(cur)) {
       seen.add(cur);
       const chatObj = byId.get(cur);
+      if (!chatObj) return cur;
       const pid = inferParentChatId(chatObj, allIds);
-      if (!pid || !byId.has(pid)) return cur;
+      if (!pid) break;
+      // 即便父根存档已被删除不在 byId 中，依然返回 pid 使同父兄弟分支归为同一家族
+      if (!byId.has(pid)) return pid;
       cur = pid;
     }
+
+    // 若未携带 main_chat、也无 headHash 缓存，但文件名明确是 ST 自动生成的 Branch # / Checkpoint #
+    const hasHeadHash = Boolean(filesCacheMap && filesCacheMap[cur]?.headHash);
+    if (cur === id && !hasHeadHash && isExplicitBranchFileName(cur)) {
+      if (nonBranchRoots.length === 1) {
+        return nonBranchRoots[0].id;
+      }
+      if (nonBranchRoots.length > 1) {
+        const branchTs = parseTimeFromFilename(cur)?.dateObject?.getTime() ?? null;
+        if (branchTs !== null) {
+          let candidate = null;
+          for (const r of nonBranchRoots) {
+            if (r.ts !== null && r.ts <= branchTs + 60000) {
+              candidate = r.id;
+            }
+          }
+          if (candidate) return candidate;
+        }
+        return nonBranchRoots[0].id;
+      }
+      // 若原主线已被删光只剩多个孤儿 Branch #，归并到共享孤儿分支家族
+      return '__orphan_branch_root__';
+    }
+
     return cur;
   }
 
-  // 2. 结合 headHash 血缘指纹合并同源改名分支（使用并查集思想映射到统一 familyKey）
+  // 2. 结合 headHash 血缘指纹合并同源改名分支（并查集思想映射到统一 familyKey）
   const headHashOwner = new Map();
   const familyOfId = new Map();
 
@@ -176,7 +234,7 @@ export function filterDuplicateBranchChats(chats, filesCacheMap = null) {
   for (const [id, c] of byId.entries()) {
     const fam = familyOfId.get(id);
     const items = parseInt(c.chat_items, 10) || 0;
-    const isTreeRoot = rootOf(id) === id;
+    const isTreeRoot = !isExplicitBranchFileName(id) && rootOf(id) === id;
     const prev = bestByFamily.get(fam);
     if (
       !prev ||
@@ -190,5 +248,5 @@ export function filterDuplicateBranchChats(chats, filesCacheMap = null) {
   const keepIds = new Set();
   for (const v of bestByFamily.values()) keepIds.add(v.id);
 
-  return chats.filter(c => keepIds.has(String(c?.file_name || '').replace(/\.jsonl?$/i, '')));
+  return chats.filter(c => keepIds.has(String(c?.file_name || '').replace(/\.jsonl?$/i, '').trim()));
 }

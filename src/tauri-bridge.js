@@ -658,3 +658,356 @@ export async function clearAllLocalFileRecords() {
     }
   } catch { /* ignore */ }
 }
+
+// ============================================================================
+// 酒馆实景 DOM & Custom CSS 智能主题取色与不透明底色合成引擎
+// ============================================================================
+let lastThemeSnapshot = {
+  isLight: false,
+  hue: 336,
+  sat: 38,
+  modalBg: '#22242c',
+  cardBg: '#2a2d37',
+  textColor: '#f1f2f6',
+  accentColor: '#7c9eff',
+};
+
+function parseCssColorToRgba(raw) {
+  if (!raw || typeof raw !== 'string') return null;
+  const s = raw.trim();
+  if (!s || s === 'transparent' || s === 'none' || s === 'initial' || s === 'inherit') return null;
+
+  if (s.startsWith('#')) {
+    const hex = s.slice(1);
+    if (hex.length === 3 || hex.length === 4) {
+      const r = parseInt(hex[0] + hex[0], 16);
+      const g = parseInt(hex[1] + hex[1], 16);
+      const b = parseInt(hex[2] + hex[2], 16);
+      const a = hex.length === 4 ? parseInt(hex[3] + hex[3], 16) / 255 : 1;
+      if ([r, g, b].some(Number.isNaN)) return null;
+      return { r, g, b, a };
+    }
+    if (hex.length === 6 || hex.length === 8) {
+      const r = parseInt(hex.slice(0, 2), 16);
+      const g = parseInt(hex.slice(2, 4), 16);
+      const b = parseInt(hex.slice(4, 6), 16);
+      const a = hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1;
+      if ([r, g, b].some(Number.isNaN)) return null;
+      return { r, g, b, a };
+    }
+    return null;
+  }
+
+  const m = s.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,/\s]+([\d.%]+))?\s*\)/i);
+  if (m) {
+    const r = Math.max(0, Math.min(255, Math.round(parseFloat(m[1]))));
+    const g = Math.max(0, Math.min(255, Math.round(parseFloat(m[2]))));
+    const b = Math.max(0, Math.min(255, Math.round(parseFloat(m[3]))));
+    let a = 1;
+    if (m[4] !== undefined) {
+      a = m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+      if (Number.isNaN(a)) a = 1;
+    }
+    if (a <= 0.01) return null;
+    return { r, g, b, a: Math.max(0, Math.min(1, a)) };
+  }
+  return null;
+}
+
+function rgbToHslObj(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  let h = 0;
+  let s = 0;
+  const l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+      case g: h = (b - r) / d + 2; break;
+      case b: h = (r - g) / d + 4; break;
+    }
+    h /= 6;
+  }
+  return {
+    h: Math.round(h * 360),
+    s: Math.round(s * 100),
+    l: Math.round(l * 100),
+  };
+}
+
+function calcRelLum(r, g, b) {
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+}
+
+function blendOver(fg, bg) {
+  const a = fg.a ?? 1;
+  return {
+    r: Math.round(fg.r * a + bg.r * (1 - a)),
+    g: Math.round(fg.g * a + bg.g * (1 - a)),
+    b: Math.round(fg.b * a + bg.b * (1 - a)),
+    a: 1,
+  };
+}
+
+function extractChromaticFromCustomCss() {
+  try {
+    const cssSources = [];
+    const customStyleEl = document.getElementById('customCSS') || document.getElementById('custom-css');
+    if (customStyleEl?.textContent) cssSources.push(customStyleEl.textContent);
+    const puCss = window.power_user?.custom_css || getSTContext()?.powerUserSettings?.custom_css;
+    if (typeof puCss === 'string' && puCss.length > 0) cssSources.push(puCss);
+
+    const fullCss = cssSources.join('\n').slice(0, 80000);
+    if (!fullCss) return null;
+
+    const bucketCounts = new Map();
+    const colorMatches = fullCss.match(/#[0-9a-fA-F]{6}\b|rgba?\([^)]+\)/g) || [];
+    for (const token of colorMatches) {
+      const rgba = parseCssColorToRgba(token);
+      if (!rgba || rgba.a < 0.25) continue;
+      const hsl = rgbToHslObj(rgba.r, rgba.g, rgba.b);
+      if (hsl.s >= 16 && hsl.l >= 22 && hsl.l <= 92) {
+        // 按 15 度色相桶聚合统计主题的主导有彩色
+        const bucket = Math.round(hsl.h / 15) * 15;
+        const entry = bucketCounts.get(bucket) || { count: 0, hSum: 0, sSum: 0 };
+        entry.count++;
+        entry.hSum += hsl.h;
+        entry.sSum += hsl.s;
+        bucketCounts.set(bucket, entry);
+      }
+    }
+
+    let best = null;
+    for (const entry of bucketCounts.values()) {
+      if (!best || entry.count > best.count) best = entry;
+    }
+    if (best && best.count >= 2) {
+      return {
+        h: Math.round(best.hSum / best.count) % 360,
+        s: Math.round(best.sSum / best.count),
+      };
+    }
+  } catch { /* ignore */ }
+  return null;
+}
+
+/**
+ * 实时采样酒馆当前 DOM 与 CSS 主题，生成 100% 不透明且与用户美化完全融为一体的 --cas-* 变量集
+ */
+export function syncHostThemeVars() {
+  try {
+    if (typeof document === 'undefined' || !document.body) return lastThemeSnapshot;
+    const rootEl = document.documentElement;
+    const rootCs = window.getComputedStyle(rootEl);
+    const bodyCs = window.getComputedStyle(document.body);
+
+    const mesEl = document.querySelector('#chat .mes') || document.querySelector('.mes');
+    const mesCs = mesEl ? window.getComputedStyle(mesEl) : null;
+
+    // 1. 判定浅色 / 深色主题（优先看聊天气泡或正文的真实字色与背景亮度）
+    const textCandidate =
+      parseCssColorToRgba(mesCs?.color) ||
+      parseCssColorToRgba(rootCs.getPropertyValue('--SmartThemeBodyColor')) ||
+      parseCssColorToRgba(bodyCs.color);
+
+    const blurTint = parseCssColorToRgba(rootCs.getPropertyValue('--SmartThemeBlurTintColor'));
+    const chatTint = parseCssColorToRgba(rootCs.getPropertyValue('--SmartThemeChatTintColor'));
+    const mesBgRaw = parseCssColorToRgba(mesCs?.backgroundColor);
+
+    let isLight = false;
+    if (mesBgRaw && mesBgRaw.a >= 0.5) {
+      isLight = calcRelLum(mesBgRaw.r, mesBgRaw.g, mesBgRaw.b) > 0.55;
+    } else if (textCandidate) {
+      isLight = calcRelLum(textCandidate.r, textCandidate.g, textCandidate.b) < 0.45;
+    } else if (blurTint) {
+      isLight = calcRelLum(blurTint.r, blurTint.g, blurTint.b) > 0.55;
+    }
+
+    // 2. 提取真实主题有彩强调色（解决自定义 CSS 主题下 --SmartThemeEmColor 为死灰色的问题）
+    let accentHsl = null;
+
+    // 2a. 先检查酒馆顶栏 / 底栏 / 按钮的真实美化色（如 [kuku] 地雷系粉顶栏 #top-settings-holder / #top-bar）
+    const chromeSelectors = [
+      '#top-settings-holder',
+      '#top-bar',
+      '#send_form',
+      '#extensionsMenuButton',
+      '.menu_button',
+    ];
+    for (const sel of chromeSelectors) {
+      const el = document.querySelector(sel);
+      if (!el) continue;
+      const cs = window.getComputedStyle(el);
+      for (const prop of [cs.backgroundColor, cs.borderColor, cs.color]) {
+        const c = parseCssColorToRgba(prop);
+        if (!c || c.a < 0.25) continue;
+        const hsl = rgbToHslObj(c.r, c.g, c.b);
+        if (hsl.s >= 14 && hsl.l >= 18 && hsl.l <= 93) {
+          accentHsl = hsl;
+          break;
+        }
+      }
+      if (accentHsl) break;
+    }
+
+    // 2b. 检查 --SmartThemeEmColor / --SmartThemeQuoteColor（仅在非纯灰有彩色时采用）
+    if (!accentHsl) {
+      for (const varName of ['--SmartThemeEmColor', '--SmartThemeQuoteColor']) {
+        const c = parseCssColorToRgba(rootCs.getPropertyValue(varName));
+        if (c) {
+          const hsl = rgbToHslObj(c.r, c.g, c.b);
+          if (hsl.s >= 14) {
+            accentHsl = hsl;
+            break;
+          }
+        }
+      }
+    }
+
+    // 2c. 扫描自定义 CSS 样式表中的高频有彩色
+    if (!accentHsl) {
+      accentHsl = extractChromaticFromCustomCss();
+    }
+
+    const hue = accentHsl ? accentHsl.h : (isLight ? 336 : 222);
+    const rawSat = accentHsl ? accentHsl.s : (isLight ? 38 : 65);
+
+    // 3. 合成不透明实色表面（彻底消除半透明主题透底重影，同时保持与原美化一致的柔和质感）
+    let modalBg;
+    let cardBg;
+    let cardHover;
+    let inputBg;
+    let borderCol;
+    let textCol;
+    let mutedCol;
+    let accentCol;
+    let accentHoverCol;
+    let accentTextCol;
+    let accentSoftCol;
+
+    if (isLight) {
+      const solidBase = { r: 255, g: 255, b: 255, a: 1 };
+      const mesSolid = mesBgRaw ? blendOver(mesBgRaw, solidBase) : solidBase;
+      const mesLum = calcRelLum(mesSolid.r, mesSolid.g, mesSolid.b);
+
+      // 内层卡片跟随 .mes 纯净白卡；外层弹窗采用像 P2 一样的微饱和雾面浅底托出白卡层次
+      cardBg = mesLum > 0.85
+        ? `rgb(${mesSolid.r}, ${mesSolid.g}, ${mesSolid.b})`
+        : '#ffffff';
+      modalBg = `hsl(${hue}, ${Math.min(16, Math.round(rawSat * 0.32))}%, 95%)`;
+      cardHover = `hsl(${hue}, ${Math.min(22, Math.round(rawSat * 0.4))}%, 97.5%)`;
+      inputBg = '#ffffff';
+      borderCol = `hsl(${hue}, ${Math.min(18, Math.round(rawSat * 0.35))}%, 87%)`;
+
+      const darkText = (textCandidate && calcRelLum(textCandidate.r, textCandidate.g, textCandidate.b) < 0.42)
+        ? `rgb(${textCandidate.r}, ${textCandidate.g}, ${textCandidate.b})`
+        : '#3a3538';
+      textCol = darkText;
+      mutedCol = 'rgba(62, 55, 59, 0.58)';
+
+      // 调校为 P2 同款温柔高级中明度实底按钮色（如 h=336 -> #cf94ae，白字清晰柔和不刺眼）
+      const btnSat = Math.max(30, Math.min(56, rawSat));
+      const btnLight = (accentHsl && accentHsl.l >= 45 && accentHsl.l <= 72) ? accentHsl.l : 68;
+      accentCol = `hsl(${hue}, ${btnSat}%, ${btnLight}%)`;
+      accentHoverCol = `hsl(${hue}, ${btnSat}%, ${Math.max(40, btnLight - 6)}%)`;
+      accentTextCol = `hsl(${hue}, ${Math.max(36, Math.min(62, btnSat + 6))}%, 48%)`;
+      accentSoftCol = `hsla(${hue}, ${btnSat}%, 65%, 0.15)`;
+    } else {
+      const darkBase = { r: 28, g: 30, b: 37, a: 1 };
+      const tintSolid = blurTint
+        ? blendOver(blurTint, darkBase)
+        : (chatTint ? blendOver(chatTint, darkBase) : darkBase);
+
+      modalBg = `rgb(${tintSolid.r}, ${tintSolid.g}, ${tintSolid.b})`;
+      const cardR = Math.min(255, tintSolid.r + 11);
+      const cardG = Math.min(255, tintSolid.g + 12);
+      const cardB = Math.min(255, tintSolid.b + 15);
+      cardBg = `rgb(${cardR}, ${cardG}, ${cardB})`;
+      cardHover = `rgb(${Math.min(255, cardR + 10)}, ${Math.min(255, cardG + 10)}, ${Math.min(255, cardB + 12)})`;
+      inputBg = `rgb(${Math.max(14, tintSolid.r - 4)}, ${Math.max(15, tintSolid.g - 4)}, ${Math.max(18, tintSolid.b - 4)})`;
+      borderCol = 'rgba(255, 255, 255, 0.12)';
+
+      const lightText = (textCandidate && calcRelLum(textCandidate.r, textCandidate.g, textCandidate.b) > 0.5)
+        ? `rgb(${textCandidate.r}, ${textCandidate.g}, ${textCandidate.b})`
+        : '#f1f2f6';
+      textCol = lightText;
+      mutedCol = 'rgba(238, 240, 246, 0.62)';
+
+      const btnSat = Math.max(36, Math.min(72, rawSat));
+      const btnLight = (accentHsl && accentHsl.l >= 46 && accentHsl.l <= 66) ? accentHsl.l : 58;
+      accentCol = `hsl(${hue}, ${btnSat}%, ${btnLight}%)`;
+      accentHoverCol = `hsl(${hue}, ${btnSat}%, ${Math.min(74, btnLight + 6)}%)`;
+      accentTextCol = `hsl(${hue}, ${Math.min(80, btnSat + 8)}%, 72%)`;
+      accentSoftCol = `hsla(${hue}, ${btnSat}%, 60%, 0.18)`;
+    }
+
+    const vars = {
+      '--cas-modal-bg': modalBg,
+      '--cas-card-bg': cardBg,
+      '--cas-card-hover': cardHover,
+      '--cas-input-bg': inputBg,
+      '--cas-border': borderCol,
+      '--cas-text': textCol,
+      '--cas-muted': mutedCol,
+      '--cas-accent': accentCol,
+      '--cas-accent-hover': accentHoverCol,
+      '--cas-accent-text': accentTextCol,
+      '--cas-accent-soft': accentSoftCol,
+      '--cas-accent-contrast': '#ffffff',
+      '--cas-shadow': isLight
+        ? '0 18px 48px rgba(45, 35, 42, 0.16)'
+        : '0 22px 56px rgba(0, 0, 0, 0.55)',
+    };
+
+    for (const [k, v] of Object.entries(vars)) {
+      rootEl.style.setProperty(k, v);
+    }
+    rootEl.setAttribute('data-cas-theme', isLight ? 'light' : 'dark');
+
+    lastThemeSnapshot = {
+      isLight,
+      hue,
+      sat: rawSat,
+      modalBg,
+      cardBg,
+      textColor: textCol,
+      accentColor: accentCol,
+      accentTextColor: accentTextCol,
+    };
+  } catch (err) {
+    console.warn('[CompanionAssistant] syncHostThemeVars warning:', err);
+  }
+  return lastThemeSnapshot;
+}
+
+export function getHostThemeSnapshot() {
+  return lastThemeSnapshot;
+}
+
+let themeObserverAttached = false;
+export function observeHostThemeChanges() {
+  if (themeObserverAttached || typeof MutationObserver === 'undefined') return;
+  themeObserverAttached = true;
+
+  let debounceTimer = null;
+  const schedule = () => {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => syncHostThemeVars(), 250);
+  };
+
+  const obs = new MutationObserver(schedule);
+  if (document.documentElement) {
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
+  }
+  if (document.body) {
+    obs.observe(document.body, { attributes: true, attributeFilter: ['style', 'class'] });
+  }
+  const customStyleEl = document.getElementById('customCSS') || document.getElementById('custom-css');
+  if (customStyleEl) {
+    obs.observe(customStyleEl, { childList: true, characterData: true, subtree: true });
+  }
+}
+

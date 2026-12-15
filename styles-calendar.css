@@ -1,0 +1,936 @@
+/* 陪伴日历独立样式表（全作用域严格隔离于 #cas-cal 与 #cas-cal-launch，不污染宿主与其他插件） */
+
+#cas-cal {
+  --cas-cal-bg: rgba(24, 26, 32, 0.96);
+  --cas-cal-surface: rgba(255, 255, 255, 0.05);
+  --cas-cal-surface-hover: rgba(255, 255, 255, 0.09);
+  --cas-cal-border: rgba(255, 255, 255, 0.11);
+  --cas-cal-text: #f3f4f6;
+  --cas-cal-muted: rgba(243, 244, 246, 0.62);
+  --cas-cal-accent: var(--SmartThemeEmColor, #7c9eff);
+  --cas-cal-gold: #f6c453;
+  --cas-cal-silver: #cbd5e1;
+  --cas-cal-bronze: #d99b66;
+
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--cas-cal-border);
+  border-radius: 18px;
+  background: var(--cas-cal-bg);
+  color: var(--cas-cal-text);
+  width: min(980px, calc(var(--cas-cal-vw, 100vw) - 20px));
+  max-width: 980px;
+  height: min(760px, calc(var(--cas-cal-vh, 100vh) - 24px));
+  max-height: calc(var(--cas-cal-vh, 100vh) - 24px);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  overflow: hidden;
+  z-index: 21000;
+}
+
+#cas-cal:not([open]) {
+  display: none !important;
+}
+
+#cas-cal::backdrop {
+  background: rgba(0, 0, 0, 0.68);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+#cas-cal * {
+  box-sizing: border-box;
+}
+
+#cas-cal .cas-cal-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+/* 顶栏 */
+#cas-cal .cas-cal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--cas-cal-border);
+  flex-shrink: 0;
+}
+
+#cas-cal .cas-cal-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+#cas-cal .cas-cal-brand-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(124, 158, 255, 0.16);
+  color: var(--cas-cal-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+#cas-cal .cas-cal-brand-titles h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--cas-cal-text);
+}
+
+#cas-cal .cas-cal-subtitle {
+  display: block;
+  font-size: 11.5px;
+  color: var(--cas-cal-muted);
+  margin-top: 2px;
+}
+
+#cas-cal .cas-cal-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+#cas-cal .cas-cal-seg {
+  display: inline-flex;
+  background: var(--cas-cal-surface);
+  border: 1px solid var(--cas-cal-border);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 3px;
+}
+
+#cas-cal .cas-cal-seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--cas-cal-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+#cas-cal .cas-cal-seg-btn.active {
+  background: var(--cas-cal-accent);
+  color: #ffffff;
+}
+
+#cas-cal .cas-cal-icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid var(--cas-cal-border);
+  background: var(--cas-cal-surface);
+  color: var(--cas-cal-text);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  transition: background 0.15s ease;
+}
+
+#cas-cal .cas-cal-icon-btn:hover {
+  background: var(--cas-cal-surface-hover);
+}
+
+/* 工具栏 */
+#cas-cal .cas-cal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--cas-cal-border);
+  background: rgba(0, 0, 0, 0.12);
+  flex-shrink: 0;
+}
+
+#cas-cal .cas-cal-nav-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#cas-cal .cas-cal-nav-btn,
+#cas-cal .cas-cal-today-btn {
+  border: 1px solid var(--cas-cal-border);
+  background: var(--cas-cal-surface);
+  color: var(--cas-cal-text);
+  border-radius: 8px;
+  height: 30px;
+  padding: 0 10px;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+#cas-cal .cas-cal-nav-btn {
+  font-size: 16px;
+  padding: 0 9px;
+  line-height: 1;
+}
+
+#cas-cal .cas-cal-nav-btn:hover,
+#cas-cal .cas-cal-today-btn:hover {
+  background: var(--cas-cal-surface-hover);
+}
+
+#cas-cal .cas-cal-ym-inputs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#cas-cal .cas-cal-month-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#cas-cal #cas-cal-year-input,
+#cas-cal #cas-cal-month-input {
+  height: 30px;
+  border: 1px solid var(--cas-cal-border);
+  background: var(--cas-cal-surface);
+  color: var(--cas-cal-text);
+  border-radius: 8px;
+  text-align: center;
+  font-size: 13.5px;
+  font-weight: 700;
+  padding: 0 6px;
+  outline: none;
+}
+
+#cas-cal #cas-cal-year-input {
+  width: 68px;
+}
+
+#cas-cal #cas-cal-month-input {
+  width: 48px;
+}
+
+#cas-cal .cas-cal-ym-unit {
+  font-size: 12.5px;
+  color: var(--cas-cal-muted);
+}
+
+#cas-cal .cas-cal-filter-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+#cas-cal .cas-cal-select {
+  height: 30px;
+  max-width: 210px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--cas-cal-border);
+  background: #22252e;
+  color: var(--cas-cal-text);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+#cas-cal .cas-cal-dedup-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--cas-cal-text);
+  cursor: pointer;
+  user-select: none;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--cas-cal-surface);
+  border: 1px solid var(--cas-cal-border);
+}
+
+#cas-cal .cas-cal-dedup-toggle input {
+  margin: 0;
+  accent-color: var(--cas-cal-accent);
+  cursor: pointer;
+}
+
+/* 增量进度条 */
+#cas-cal .cas-cal-progress-wrap {
+  padding: 8px 18px 10px;
+  background: rgba(124, 158, 255, 0.08);
+  border-bottom: 1px solid var(--cas-cal-border);
+  flex-shrink: 0;
+}
+
+#cas-cal .cas-cal-progress-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+#cas-cal .cas-cal-stop-btn {
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+  border-radius: 6px;
+  padding: 2px 9px;
+  font-size: 11.5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+#cas-cal .cas-cal-stop-btn:hover {
+  background: rgba(239, 68, 68, 0.28);
+}
+
+#cas-cal .cas-cal-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+#cas-cal .cas-cal-progress-bar {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--cas-cal-accent), #a78bfa);
+  transition: width 0.18s ease;
+}
+
+/* 主体布局 */
+#cas-cal .cas-cal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 18px;
+}
+
+#cas-cal .cas-cal-month-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(260px, 1fr);
+  gap: 16px;
+  height: 100%;
+  min-height: 0;
+}
+
+#cas-cal .cas-cal-grid-pane {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* 月度前三奖牌条 */
+#cas-cal .cas-cal-month-podium {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 11px;
+  margin-bottom: 10px;
+  border-radius: 10px;
+  background: var(--cas-cal-surface);
+  border: 1px solid var(--cas-cal-border);
+  font-size: 12px;
+}
+
+#cas-cal .cas-cal-podium-empty {
+  color: var(--cas-cal-muted);
+}
+
+#cas-cal .cas-cal-podium-summary b {
+  color: var(--cas-cal-text);
+}
+
+#cas-cal .cas-cal-podium-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#cas-cal .cas-cal-podium-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--char-bg, rgba(255, 255, 255, 0.08));
+  border-left: 2.5px solid var(--char-color, #94a3b8);
+  font-size: 11.5px;
+}
+
+#cas-cal .cas-cal-podium-name {
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+#cas-cal .cas-cal-podium-count {
+  color: var(--cas-cal-muted);
+  font-size: 11px;
+}
+
+/* 星期表头与日期网格 */
+#cas-cal .cas-cal-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+  margin-bottom: 5px;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--cas-cal-muted);
+}
+
+#cas-cal .cas-cal-days-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+  flex: 1;
+}
+
+#cas-cal .cas-cal-day {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  min-height: 76px;
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid var(--cas-cal-border);
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--cas-cal-text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+  overflow: hidden;
+}
+
+#cas-cal .cas-cal-day:hover {
+  background: var(--cas-cal-surface-hover);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+
+#cas-cal .cas-cal-day.is-outside {
+  opacity: 0.36;
+}
+
+#cas-cal .cas-cal-day.is-today {
+  border-color: rgba(124, 158, 255, 0.65);
+}
+
+#cas-cal .cas-cal-day.is-today .cas-cal-day-num {
+  background: var(--cas-cal-accent);
+  color: #ffffff;
+  border-radius: 5px;
+  padding: 0 5px;
+}
+
+#cas-cal .cas-cal-day.is-selected {
+  border-color: var(--cas-cal-accent);
+  box-shadow: 0 0 0 1.5px var(--cas-cal-accent) inset;
+  background: rgba(124, 158, 255, 0.1);
+}
+
+#cas-cal .cas-cal-day.is-busiest {
+  border-color: rgba(246, 196, 83, 0.55);
+  background: linear-gradient(180deg, rgba(246, 196, 83, 0.09), rgba(255, 255, 255, 0.025));
+}
+
+#cas-cal .cas-cal-day-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-bottom: 4px;
+}
+
+#cas-cal .cas-cal-day-num {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+#cas-cal .cas-cal-day-sum {
+  font-size: 10px;
+  color: var(--cas-cal-muted);
+}
+
+#cas-cal .cas-cal-crown-wrap {
+  color: var(--cas-cal-gold);
+  display: inline-flex;
+  align-items: center;
+}
+
+#cas-cal .cas-cal-crown {
+  width: 14px;
+  height: 14px;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4));
+}
+
+#cas-cal .cas-cal-day-chips {
+  display: flex;
+  flex-direction: column;
+  gap: 2.5px;
+  width: 100%;
+  min-width: 0;
+}
+
+#cas-cal .cas-cal-chip {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1.5px 4px;
+  border-radius: 4px;
+  background: var(--char-bg, rgba(255, 255, 255, 0.08));
+  font-size: 10.5px;
+  line-height: 1.25;
+  min-width: 0;
+}
+
+#cas-cal .cas-cal-chip-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--char-color, #94a3b8);
+  flex-shrink: 0;
+}
+
+#cas-cal .cas-cal-chip-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#cas-cal .cas-cal-chip-num {
+  font-weight: 700;
+  color: var(--char-color, #cbd5e1);
+  flex-shrink: 0;
+  font-size: 10px;
+}
+
+#cas-cal .cas-cal-chip-more {
+  font-size: 10px;
+  color: var(--cas-cal-muted);
+  padding-left: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 右侧当日议程面板 */
+#cas-cal .cas-cal-agenda-pane {
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid var(--cas-cal-border);
+  background: rgba(0, 0, 0, 0.18);
+  padding: 12px;
+  min-height: 220px;
+  max-height: 100%;
+  overflow-y: auto;
+}
+
+#cas-cal .cas-cal-agenda-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--cas-cal-border);
+}
+
+#cas-cal .cas-cal-agenda-head h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+#cas-cal .cas-cal-agenda-head span {
+  font-size: 11.5px;
+  color: var(--cas-cal-muted);
+  white-space: nowrap;
+}
+
+#cas-cal .cas-cal-agenda-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 28px 12px;
+  color: var(--cas-cal-muted);
+}
+
+#cas-cal .cas-cal-agenda-empty i {
+  font-size: 26px;
+  margin-bottom: 8px;
+  opacity: 0.55;
+}
+
+#cas-cal .cas-cal-agenda-empty p {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: var(--cas-cal-text);
+}
+
+#cas-cal .cas-cal-agenda-empty span {
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+#cas-cal .cas-cal-agenda-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#cas-cal .cas-cal-agenda-card {
+  border-radius: 10px;
+  border: 1px solid var(--cas-cal-border);
+  border-left: 3px solid var(--char-color, #94a3b8);
+  background: var(--cas-cal-surface);
+  padding: 10px;
+}
+
+#cas-cal .cas-cal-agenda-card-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+#cas-cal .cas-cal-agenda-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid var(--cas-cal-border);
+}
+
+#cas-cal .cas-cal-agenda-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+#cas-cal .cas-cal-agenda-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#cas-cal .cas-cal-agenda-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--cas-cal-muted);
+  margin-top: 2px;
+}
+
+#cas-cal .cas-cal-agenda-total {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--char-color, var(--cas-cal-text));
+  flex-shrink: 0;
+}
+
+#cas-cal .cas-cal-agenda-total span {
+  font-size: 11px;
+  font-weight: 500;
+  margin-left: 2px;
+  opacity: 0.75;
+}
+
+#cas-cal .cas-cal-agenda-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.1);
+}
+
+#cas-cal .cas-cal-jump-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(124, 158, 255, 0.3);
+  background: rgba(124, 158, 255, 0.11);
+  color: #dbeafe;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+#cas-cal .cas-cal-jump-btn:hover {
+  background: rgba(124, 158, 255, 0.24);
+  border-color: rgba(124, 158, 255, 0.55);
+}
+
+#cas-cal .cas-cal-jump-btn.is-loading {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+#cas-cal .cas-cal-jump-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 全年回看视图 */
+#cas-cal .cas-cal-year-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+#cas-cal .cas-cal-year-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+#cas-cal .cas-cal-year-stat {
+  border-radius: 11px;
+  border: 1px solid var(--cas-cal-border);
+  background: var(--cas-cal-surface);
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+#cas-cal .cas-cal-year-stat span {
+  font-size: 11.5px;
+  color: var(--cas-cal-muted);
+}
+
+#cas-cal .cas-cal-year-stat b {
+  font-size: 15px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#cas-cal .cas-cal-year-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#cas-cal .cas-cal-year-row {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) 140px;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--cas-cal-border);
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--cas-cal-text);
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease;
+}
+
+#cas-cal .cas-cal-year-row:hover {
+  background: var(--cas-cal-surface-hover);
+}
+
+#cas-cal .cas-cal-year-mname {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+#cas-cal .cas-cal-year-bar-track {
+  width: 100%;
+  height: 12px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+#cas-cal .cas-cal-year-bar-fill {
+  height: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #60a5fa, #818cf8);
+  transition: width 0.25s ease;
+}
+
+#cas-cal .cas-cal-year-row.is-rank-1 .cas-cal-year-bar-fill {
+  background: linear-gradient(90deg, #fbbf24, #f59e0b);
+}
+
+#cas-cal .cas-cal-year-row.is-rank-2 .cas-cal-year-bar-fill {
+  background: linear-gradient(90deg, #e2e8f0, #94a3b8);
+}
+
+#cas-cal .cas-cal-year-row.is-rank-3 .cas-cal-year-bar-fill {
+  background: linear-gradient(90deg, #f5c695, #c07c41);
+}
+
+#cas-cal .cas-cal-year-mstats {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+#cas-cal .cas-cal-year-mstats span {
+  font-size: 11px;
+  color: var(--cas-cal-muted);
+}
+
+#cas-cal .cas-cal-year-tip {
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--cas-cal-muted);
+}
+
+/* 底栏 */
+#cas-cal .cas-cal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--cas-cal-border);
+  background: rgba(0, 0, 0, 0.16);
+  flex-shrink: 0;
+}
+
+#cas-cal .cas-cal-status {
+  font-size: 11.5px;
+  color: var(--cas-cal-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#cas-cal .cas-cal-refresh-btn {
+  border: 1px solid var(--cas-cal-border);
+  background: var(--cas-cal-surface);
+  color: var(--cas-cal-text);
+  border-radius: 8px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  transition: background 0.15s ease;
+}
+
+#cas-cal .cas-cal-refresh-btn:hover:not(:disabled) {
+  background: var(--cas-cal-surface-hover);
+}
+
+#cas-cal .cas-cal-refresh-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 移动端与窄屏响应式适配（TauriTavern Android / iOS 单列堆叠） */
+@media (max-width: 740px) {
+  #cas-cal {
+    width: calc(var(--cas-cal-vw, 100vw) - 10px);
+    height: calc(var(--cas-cal-vh, 100vh) - 14px);
+    max-height: calc(var(--cas-cal-vh, 100vh) - 14px);
+    border-radius: 14px;
+  }
+
+  #cas-cal .cas-cal-header {
+    padding: 11px 12px;
+  }
+
+  #cas-cal .cas-cal-subtitle {
+    display: none;
+  }
+
+  #cas-cal .cas-cal-toolbar {
+    padding: 8px 12px;
+  }
+
+  #cas-cal .cas-cal-body {
+    padding: 10px 12px;
+  }
+
+  #cas-cal .cas-cal-month-layout {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+
+  #cas-cal .cas-cal-day {
+    min-height: 62px;
+    padding: 4px;
+  }
+
+  #cas-cal .cas-cal-chip-num {
+    display: none;
+  }
+
+  #cas-cal .cas-cal-agenda-pane {
+    max-height: none;
+  }
+
+  #cas-cal .cas-cal-year-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  #cas-cal .cas-cal-year-row {
+    grid-template-columns: 58px minmax(0, 1fr) 110px;
+    gap: 8px;
+    padding: 7px 9px;
+  }
+
+  #cas-cal .cas-cal-footer {
+    padding: 8px 12px;
+  }
+}

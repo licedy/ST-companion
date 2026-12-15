@@ -1,105 +1,117 @@
-<div class="example-extension-settings">
+<div class="cas-extension-settings" id="cas-panel-root">
   <div class="inline-drawer">
     <div class="inline-drawer-toggle inline-drawer-header">
-      <b>羁绊助手</b>
+      <b>陪伴助手</b>
       <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
     </div>
     <div class="inline-drawer-content">
-      <div class="example-extension_block">
-        <div class="ccs-stats-container">
-          <div class="ccs-stat-item" style="display: flex; align-items: center;">
-            <span class="ccs-stat-label">角色：</span>
-            <span class="ccs-stat-value" id="ccs-character" style="flex-grow: 1;">未知</span>
-            <input id="ccs-refresh" type="button" class="menu_button ccs-btn-secondary" value="刷新" style="padding: 2px 5px; font-size: 0.85em; width: auto; min-width: unset; margin-left: auto; height: 26px; flex: 0 0 auto;" />
-            <div id="ccs-settings-btn" class="menu_button ccs-btn-secondary" title="设置" style="padding: 0; font-size: 0.85em; width: 26px; min-width: unset; height: 26px; margin-left: 5px; display: flex; align-items: center; justify-content: center; box-sizing: border-box; flex: 0 0 auto;">
+      <div class="cas-extension-block">
+        <div class="cas-stats-container">
+          <div class="cas-stat-item cas-char-header-row">
+            <span class="cas-stat-label">角色：</span>
+            <span class="cas-stat-value" id="cas-character" style="flex-grow: 1;">未知</span>
+            <span id="cas-dedup-badge" class="cas-dedup-badge" style="display: none;" title="当前已启用去重统计">去重</span>
+            <input id="cas-refresh" type="button" class="menu_button cas-btn-secondary cas-mini-btn" value="刷新" />
+            <div id="cas-settings-btn" class="menu_button cas-btn-secondary cas-gear-btn" title="设置">
               <i class="fa-solid fa-gear"></i>
             </div>
           </div>
-          <div class="ccs-stat-item ccs-share-option">
-            <input type="checkbox" id="ccs-share-start" checked>
-            <label for="ccs-share-start" class="ccs-stat-label">初遇：</label>
-            <span class="ccs-stat-value" id="ccs-start">尚未互动</span>
+
+          <div class="cas-stat-item cas-share-option">
+            <input type="checkbox" id="cas-share-start" checked>
+            <label for="cas-share-start" class="cas-stat-label">初遇：</label>
+            <span class="cas-stat-value" id="cas-start">尚未互动</span>
           </div>
-          <div class="ccs-stat-item ccs-share-option">
-            <input type="checkbox" id="ccs-share-messages" checked>
-            <label for="ccs-share-messages" class="ccs-stat-label">对话：</label>
-            <span class="ccs-stat-value" id="ccs-messages">0</span>
-            <span class="ccs-stat-label">条</span>
+          <div class="cas-stat-item cas-share-option">
+            <input type="checkbox" id="cas-share-messages" checked>
+            <label for="cas-share-messages" class="cas-stat-label">对话：</label>
+            <span class="cas-stat-value" id="cas-messages">0</span>
+            <span class="cas-stat-label">条</span>
           </div>
-          <div class="ccs-stat-item ccs-share-option">
-            <input type="checkbox" id="ccs-share-words" checked>
-            <label for="ccs-share-words" class="ccs-stat-label">字数：</label>
-            <span class="ccs-stat-value" id="ccs-words">0</span>
-            <span class="ccs-stat-label">字</span>
+          <div class="cas-stat-item cas-share-option">
+            <input type="checkbox" id="cas-share-words" checked>
+            <label for="cas-share-words" class="cas-stat-label">字数：</label>
+            <span class="cas-stat-value" id="cas-words">0</span>
+            <span class="cas-stat-label">字</span>
           </div>
-          <div class="ccs-stat-item ccs-share-option">
-            <input type="checkbox" id="ccs-share-days" checked>
-            <label for="ccs-share-days" class="ccs-stat-label">相伴：</label>
-            <span class="ccs-stat-value" id="ccs-days">0</span>
-            <span class="ccs-stat-label">天</span>
+          <div class="cas-stat-item cas-share-option">
+            <input type="checkbox" id="cas-share-days" checked>
+            <label for="cas-share-days" class="cas-stat-label">相伴：</label>
+            <span class="cas-stat-value" id="cas-days">0</span>
+            <span class="cas-stat-label">天</span>
           </div>
-          <div class="ccs-stat-item ccs-share-option">
-            <input type="checkbox" id="ccs-share-size" checked> <!-- New checkbox -->
-            <label for="ccs-share-size" class="ccs-stat-label">回忆大小：</label> <!-- Changed label again -->
-            <span class="ccs-stat-value" id="ccs-total-size">--</span> <!-- New value span -->
+          <div class="cas-stat-item cas-share-option">
+            <input type="checkbox" id="cas-share-size" checked>
+            <label for="cas-share-size" class="cas-stat-label">回忆大小：</label>
+            <span class="cas-stat-value" id="cas-total-size">--</span>
           </div>
-          <!-- New User Avatar Checkbox -->
-          <div class="ccs-stat-item ccs-share-option">
-            <input type="checkbox" id="ccs-share-user-avatar" checked>
-            <label for="ccs-share-user-avatar" class="ccs-stat-label">用户头像</label>
+          <div class="cas-stat-item cas-share-option">
+            <input type="checkbox" id="cas-share-user-avatar" checked>
+            <label for="cas-share-user-avatar" class="cas-stat-label">用户头像</label>
           </div>
-          <div class="ccs-tip" id="ccs-tip" style="display: none;">
-            <span class="ccs-tip-icon">💡</span>
-            <span class="ccs-tip-text">字数是根据当前对话和历史记录估算的，误差较大，仅供参考。</span>
+
+          <div class="cas-tip" id="cas-tip" style="display: none;">
+            <span class="cas-tip-icon">💡</span>
+            <span class="cas-tip-text" id="cas-tip-text">当前角色存档较大，尚未完成楼层精准去重校准。</span>
+            <button type="button" id="cas-calibrate-now" class="cas-tip-action-btn">立即校准</button>
           </div>
         </div>
-        <div class="ccs-actions-group">
-          <div class="ccs-primary-actions">
-            <input id="ccs-view-more" type="button" class="menu_button ccs-btn-secondary" value="查看更多" />
-            <input id="ccs-share" type="button" class="menu_button ccs-btn-secondary" value="生成卡片" />
+
+        <div class="cas-actions-group">
+          <div class="cas-primary-actions">
+            <input id="cas-view-more" type="button" class="menu_button cas-btn-secondary" value="查看更多" />
+            <input id="cas-share" type="button" class="menu_button cas-btn-secondary" value="生成卡片" />
           </div>
-          <input id="ccs-global-stats" type="button" class="menu_button ccs-btn-secondary" value="全局羁绊排行" />
+          <div class="cas-primary-actions">
+            <button id="cas-open-calendar" type="button" class="menu_button cas-btn-secondary">
+              <i class="fa-regular fa-calendar-check"></i> 陪伴日历
+            </button>
+            <input id="cas-global-stats" type="button" class="menu_button cas-btn-secondary" value="全局陪伴排行" />
+          </div>
         </div>
-        <!-- 用于生成分享图片的隐藏canvas -->
-        <canvas id="ccs-canvas" style="display: none;"></canvas>
+
+        <!-- 用于生成分享图片的隐藏 canvas -->
+        <canvas id="cas-canvas" style="display: none;"></canvas>
       </div>
     </div>
   </div>
-  <!-- 预览模态框 -->
-  <div id="ccs-preview-modal" style="display: none;">
-    <div class="ccs-preview-modal-content">
-      <div class="ccs-carousel-container">
-        <div id="ccs-carousel-prev" class="ccs-carousel-btn"><i class="fa-solid fa-chevron-left"></i></div>
-        <div class="ccs-preview-wrapper">
-          <div id="ccs-preview-container"></div>
-          <div id="ccs-color-selector" class="ccs-color-selector" data-style="pocket-sticker" style="display: none;">
-            <div class="ccs-color-swatch active" data-color="blue" style="background-color: #A7C8EF;"></div>
-            <div class="ccs-color-swatch" data-color="pink" style="background-color: #FFB8C3;"></div>
+
+  <!-- 分享卡片预览模态框 -->
+  <div id="cas-preview-modal" style="display: none;">
+    <div class="cas-preview-modal-content">
+      <div class="cas-carousel-container">
+        <div id="cas-carousel-prev" class="cas-carousel-btn"><i class="fa-solid fa-chevron-left"></i></div>
+        <div class="cas-preview-wrapper">
+          <div id="cas-preview-container"></div>
+          <div id="cas-color-selector" class="cas-color-selector" data-style="pocket-sticker" style="display: none;">
+            <div class="cas-color-swatch active" data-color="blue" style="background-color: #A7C8EF;"></div>
+            <div class="cas-color-swatch" data-color="pink" style="background-color: #FFB8C3;"></div>
           </div>
-          <div id="ccs-y2k-color-selector" class="ccs-color-selector" data-style="nostalgic-y2k" style="display: none;">
-            <div class="ccs-y2k-swatch ccs-color-swatch active" data-color="purple" style="background-color: #E8BDFF;"></div>
-            <div class="ccs-y2k-swatch ccs-color-swatch" data-color="blue" style="background-color: #BDDEFF;"></div>
+          <div id="cas-y2k-color-selector" class="cas-color-selector" data-style="nostalgic-y2k" style="display: none;">
+            <div class="cas-y2k-swatch cas-color-swatch active" data-color="purple" style="background-color: #E8BDFF;"></div>
+            <div class="cas-y2k-swatch cas-color-swatch" data-color="blue" style="background-color: #BDDEFF;"></div>
           </div>
-          <div id="ccs-spacetime-color-selector" class="ccs-color-selector" data-style="space-time" style="display: none;">
-            <div class="ccs-spacetime-swatch ccs-color-swatch active" data-color="#ffffff" style="background-color: #ffffff; border: 1px solid #ccc;" title="白色"></div>
-            <div class="ccs-spacetime-swatch ccs-color-swatch ccs-custom-color-swatch" id="ccs-spacetime-custom-swatch" data-color="#00f0ff" style="background-color: #00f0ff;" title="自定义颜色">
+          <div id="cas-spacetime-color-selector" class="cas-color-selector" data-style="space-time" style="display: none;">
+            <div class="cas-spacetime-swatch cas-color-swatch active" data-color="#ffffff" style="background-color: #ffffff; border: 1px solid #ccc;" title="白色"></div>
+            <div class="cas-spacetime-swatch cas-color-swatch cas-custom-color-swatch" id="cas-spacetime-custom-swatch" data-color="#00f0ff" style="background-color: #00f0ff;" title="自定义颜色">
               <i class="fa-solid fa-pen"></i>
-              <input type="hidden" id="ccs-spacetime-color-picker" value="#00f0ff" />
+              <input type="hidden" id="cas-spacetime-color-picker" value="#00f0ff" />
             </div>
           </div>
-          <div id="ccs-indextag-color-selector" class="ccs-color-selector" data-style="index-tag" style="display: none;">
-            <div class="ccs-indextag-swatch ccs-color-swatch active" data-color="#000000" style="background-color: #000000; border: 1px solid #ccc;" title="黑色"></div>
-            <div class="ccs-indextag-swatch ccs-color-swatch ccs-custom-color-swatch" id="ccs-indextag-custom-swatch" data-color="#333333" style="background-color: #333333;" title="自定义颜色">
+          <div id="cas-indextag-color-selector" class="cas-color-selector" data-style="index-tag" style="display: none;">
+            <div class="cas-indextag-swatch cas-color-swatch active" data-color="#000000" style="background-color: #000000; border: 1px solid #ccc;" title="黑色"></div>
+            <div class="cas-indextag-swatch cas-color-swatch cas-custom-color-swatch" id="cas-indextag-custom-swatch" data-color="#333333" style="background-color: #333333;" title="自定义颜色">
               <i class="fa-solid fa-pen"></i>
-              <input type="hidden" id="ccs-indextag-color-picker" value="#333333" />
+              <input type="hidden" id="cas-indextag-color-picker" value="#333333" />
             </div>
           </div>
-          <div id="ccs-carousel-dots" class="ccs-carousel-dots"></div>
+          <div id="cas-carousel-dots" class="cas-carousel-dots"></div>
         </div>
-        <div id="ccs-carousel-next" class="ccs-carousel-btn"><i class="fa-solid fa-chevron-right"></i></div>
+        <div id="cas-carousel-next" class="cas-carousel-btn"><i class="fa-solid fa-chevron-right"></i></div>
       </div>
-      <div class="button-container">
-        <select id="ccs-style-select" class="menu_button">
+
+      <div class="cas-button-container">
+        <select id="cas-style-select" class="menu_button">
           <option value="modern-light">简约日间</option>
           <option value="modern-dark">简约夜间</option>
           <option value="classic-night">经典夜间</option>
@@ -111,203 +123,257 @@
           <option value="nostalgic-y2k">怀旧y2k</option>
           <option value="ancient">青纹信笺</option>
         </select>
-        <input id="ccs-download" type="button" class="menu_button" value="保存图片" />
-        <input id="ccs-cancel" type="button" class="menu_button" value="取消" />
+        <input id="cas-copy-img" type="button" class="menu_button" value="复制图片" />
+        <input id="cas-system-share" type="button" class="menu_button" value="系统分享" style="display: none;" />
+        <input id="cas-download" type="button" class="menu_button" value="保存图片" />
+        <input id="cas-cancel" type="button" class="menu_button" value="取消" />
       </div>
     </div>
-    <!-- Custom Color Picker Popover -->
-    <div id="ccs-custom-picker-popover" class="ccs-custom-picker-popover" style="display: none;">
-      <!-- Saturation/Value Area -->
-      <div class="ccs-picker-sv-panel" id="ccs-picker-sv-panel">
-        <div class="ccs-picker-sv-white"></div>
-        <div class="ccs-picker-sv-black"></div>
-        <div class="ccs-picker-sv-handle" id="ccs-picker-sv-handle"></div>
+
+    <!-- 自定义悬浮高级调色器 -->
+    <div id="cas-custom-picker-popover" class="cas-custom-picker-popover" style="display: none;">
+      <div class="cas-picker-sv-panel" id="cas-picker-sv-panel">
+        <div class="cas-picker-sv-white"></div>
+        <div class="cas-picker-sv-black"></div>
+        <div class="cas-picker-sv-handle" id="cas-picker-sv-handle"></div>
       </div>
-      
-      <!-- Hue Slider -->
-      <div class="ccs-picker-hue-panel" id="ccs-picker-hue-panel">
-        <div class="ccs-picker-hue-handle" id="ccs-picker-hue-handle"></div>
+      <div class="cas-picker-hue-panel" id="cas-picker-hue-panel">
+        <div class="cas-picker-hue-handle" id="cas-picker-hue-handle"></div>
       </div>
-      
-      <!-- Alpha Slider -->
-      <div class="ccs-picker-alpha-panel" id="ccs-picker-alpha-panel">
-        <div class="ccs-picker-alpha-gradient" id="ccs-picker-alpha-gradient"></div>
-        <div class="ccs-picker-alpha-handle" id="ccs-picker-alpha-handle"></div>
+      <div class="cas-picker-alpha-panel" id="cas-picker-alpha-panel">
+        <div class="cas-picker-alpha-gradient" id="cas-picker-alpha-gradient"></div>
+        <div class="cas-picker-alpha-handle" id="cas-picker-alpha-handle"></div>
       </div>
-      
-      <!-- Inputs Row -->
-      <div class="ccs-picker-inputs-row">
-        <div class="ccs-picker-input-group hex-group">
-          <input type="text" id="ccs-picker-hex" class="ccs-picker-input" maxlength="6">
-          <div class="ccs-picker-label">Hex</div>
+      <div class="cas-picker-inputs-row">
+        <div class="cas-picker-input-group hex-group">
+          <input type="text" id="cas-picker-hex" class="cas-picker-input" maxlength="6">
+          <div class="cas-picker-label">Hex</div>
         </div>
-        <div class="ccs-picker-input-group">
-          <input type="text" id="ccs-picker-r" class="ccs-picker-input" pattern="[0-9]*" inputmode="numeric">
-          <div class="ccs-picker-label">R</div>
+        <div class="cas-picker-input-group">
+          <input type="text" id="cas-picker-r" class="cas-picker-input" pattern="[0-9]*" inputmode="numeric">
+          <div class="cas-picker-label">R</div>
         </div>
-        <div class="ccs-picker-input-group">
-          <input type="text" id="ccs-picker-g" class="ccs-picker-input" pattern="[0-9]*" inputmode="numeric">
-          <div class="ccs-picker-label">G</div>
+        <div class="cas-picker-input-group">
+          <input type="text" id="cas-picker-g" class="cas-picker-input" pattern="[0-9]*" inputmode="numeric">
+          <div class="cas-picker-label">G</div>
         </div>
-        <div class="ccs-picker-input-group">
-          <input type="text" id="ccs-picker-b" class="ccs-picker-input" pattern="[0-9]*" inputmode="numeric">
-          <div class="ccs-picker-label">B</div>
+        <div class="cas-picker-input-group">
+          <input type="text" id="cas-picker-b" class="cas-picker-input" pattern="[0-9]*" inputmode="numeric">
+          <div class="cas-picker-label">B</div>
         </div>
-        <div class="ccs-picker-input-group">
-          <input type="text" id="ccs-picker-a" class="ccs-picker-input" pattern="[0-9]*" inputmode="numeric">
-          <div class="ccs-picker-label">A</div>
+        <div class="cas-picker-input-group">
+          <input type="text" id="cas-picker-a" class="cas-picker-input" pattern="[0-9]*" inputmode="numeric">
+          <div class="cas-picker-label">A</div>
         </div>
       </div>
     </div>
   </div>
-  
-  <!-- 全局羁绊模态框 (完全独立) -->
-  <div id="ccs-global-modal" style="display: none;">
-    <div class="ccs-global-modal-content">
-      <div class="ccs-global-header">
-        <div class="ccs-global-title"><i class="fa-solid fa-crown ccs-global-title-icon"></i>羁绊排行</div>
-        <div class="ccs-global-actions">
-          <i id="ccs-global-share-btn" class="fa-solid fa-arrow-up-from-bracket ccs-global-icon-btn" title="分享排行榜"></i>
-          <i id="ccs-global-close" class="fa-solid fa-xmark ccs-global-icon-btn" title="关闭"></i>
+
+  <!-- 全局陪伴排行模态框 -->
+  <div id="cas-global-modal" style="display: none;">
+    <div class="cas-global-modal-content">
+      <div class="cas-global-header">
+        <div class="cas-global-title"><i class="fa-solid fa-crown cas-global-title-icon"></i>陪伴排行</div>
+        <div class="cas-global-actions">
+          <i id="cas-global-share-btn" class="fa-solid fa-arrow-up-from-bracket cas-global-icon-btn" title="分享排行榜"></i>
+          <i id="cas-global-close" class="fa-solid fa-xmark cas-global-icon-btn" title="关闭"></i>
         </div>
       </div>
-      <div class="ccs-global-tabs">
-        <div class="ccs-tab active" data-tab="messages">对话总数</div>
-        <div class="ccs-tab" data-tab="days">相伴天数</div>
-        <div class="ccs-tab" data-tab="size">回忆大小</div>
+      <div class="cas-global-tabs">
+        <div class="cas-tab active" data-tab="messages">对话总数</div>
+        <div class="cas-tab" data-tab="days">相伴天数</div>
+        <div class="cas-tab" data-tab="size">回忆大小</div>
       </div>
-      <div id="ccs-global-spinner" class="ccs-global-spinner" style="display: none;">
-        <div class="ccs-global-spinner-text"><span id="ccs-global-progress-text">正在读取回忆...</span></div>
-        <div class="ccs-global-progress-bar-track">
-          <div id="ccs-global-progress-bar" class="ccs-global-progress-bar-fill"></div>
+      <div id="cas-global-spinner" class="cas-global-spinner" style="display: none;">
+        <div class="cas-themed-spinner"></div>
+        <div class="cas-global-spinner-text"><span id="cas-global-progress-text">正在读取回忆...</span></div>
+        <div class="cas-global-progress-bar-track">
+          <div id="cas-global-progress-bar" class="cas-global-progress-bar-fill"></div>
         </div>
+        <button type="button" id="cas-global-stop-btn" class="cas-stop-inline-btn">停止读取</button>
       </div>
-      <div id="ccs-global-list">
-        <!-- 列表内容动态生成 -->
-      </div>
+      <div id="cas-global-list"></div>
     </div>
   </div>
 
   <!-- 设置模态框 -->
-  <div id="ccs-settings-modal" style="display: none;">
-    <div class="ccs-advanced-modal-content">
-      <div class="ccs-advanced-header">
-        <div class="ccs-advanced-title"><i class="fa-solid fa-gear ccs-advanced-title-icon"></i> <span>设置</span></div>
-        <div class="ccs-advanced-actions">
-          <i id="ccs-settings-close" class="fa-solid fa-xmark ccs-advanced-icon-btn" title="关闭"></i>
+  <div id="cas-settings-modal" style="display: none;">
+    <div class="cas-advanced-modal-content cas-settings-modal-wide">
+      <div class="cas-advanced-header">
+        <div class="cas-advanced-title"><i class="fa-solid fa-gear cas-advanced-title-icon"></i> <span>陪伴助手设置</span></div>
+        <div class="cas-advanced-actions">
+          <i id="cas-settings-close" class="fa-solid fa-xmark cas-advanced-icon-btn" title="关闭"></i>
         </div>
       </div>
-      <div class="ccs-advanced-body">
-        <div class="ccs-settings-section-title"><i class="fa-solid fa-flask"></i> 实验性功能</div>
-        <div class="ccs-setting-row">
-          <div class="ccs-setting-text">
-            <label class="ccs-setting-name" for="ccs-exclude-checkpoints">排除检查点/分支聊天</label>
-            <div class="ccs-setting-desc">同一聊天的检查点/分支只统计楼层最高的一份，避免重复计数。</div>
+      <div class="cas-advanced-body">
+        <div class="cas-settings-section-title"><i class="fa-solid fa-filter"></i> 去重与统计口径</div>
+
+        <div class="cas-setting-row">
+          <div class="cas-setting-text">
+            <label class="cas-setting-name" for="cas-dedup-branches">去除重复分支 / 检查点</label>
+            <div class="cas-setting-desc">自动识别检查点（Checkpoint）、分支聊天与改名备份档，避免同一段前置剧情翻倍计入。</div>
           </div>
-          <label class="ccs-switch">
-            <input type="checkbox" id="ccs-exclude-checkpoints">
-            <span class="ccs-switch-slider"></span>
+          <label class="cas-switch">
+            <input type="checkbox" id="cas-dedup-branches">
+            <span class="cas-switch-slider"></span>
           </label>
         </div>
-        <div class="ccs-setting-row">
-          <div class="ccs-setting-text">
-            <label class="ccs-setting-name" for="ccs-show-deleted">统计已删除的聊天</label>
-            <div class="ccs-setting-desc">已删除的聊天仍计入统计；重新导入不会重复计数。</div>
+
+        <div class="cas-setting-row" id="cas-branch-strategy-row">
+          <div class="cas-setting-text">
+            <label class="cas-setting-name" for="cas-branch-strategy">分支统计策略</label>
+            <div class="cas-setting-desc">「合并独有剧情」会保留各平行分支新聊的内容并只计一次公共前置楼层；「仅保留最长主线」只计楼层最高的一份分支。</div>
           </div>
-          <label class="ccs-switch">
-            <input type="checkbox" id="ccs-show-deleted">
-            <span class="ccs-switch-slider"></span>
+          <select id="cas-branch-strategy" class="cas-setting-select">
+            <option value="merge">合并独有剧情</option>
+            <option value="longest">仅最长主线</option>
+          </select>
+        </div>
+
+        <div class="cas-setting-row">
+          <div class="cas-setting-text">
+            <label class="cas-setting-name" for="cas-dedup-floors">去除重复楼层</label>
+            <div class="cas-setting-desc">对跨分支复制楼层、重Roll残留或误触重复发送的相同楼层按内容指纹去重（短回复带分钟级时间桶保护）。</div>
+          </div>
+          <label class="cas-switch">
+            <input type="checkbox" id="cas-dedup-floors">
+            <span class="cas-switch-slider"></span>
           </label>
         </div>
-        <div class="ccs-setting-row">
-          <div class="ccs-setting-text">
-            <div class="ccs-setting-name">已删除的聊天记录<span id="ccs-archive-count" class="ccs-setting-badge"></span></div>
+
+        <div class="cas-setting-row">
+          <div class="cas-setting-text">
+            <label class="cas-setting-name" for="cas-show-deleted">统计已删除的聊天</label>
+            <div class="cas-setting-desc">已删除的聊天仍计入统计；改名或重新导入会自动认领，不会重复计数。</div>
           </div>
-          <input id="ccs-archive-manage-btn" type="button" class="menu_button ccs-btn-secondary ccs-setting-btn" value="管理" />
+          <label class="cas-switch">
+            <input type="checkbox" id="cas-show-deleted">
+            <span class="cas-switch-slider"></span>
+          </label>
         </div>
-        <div class="ccs-settings-section-title"><i class="fa-solid fa-database"></i> 数据备份</div>
-        <div class="ccs-setting-row">
-          <div class="ccs-setting-text">
-            <div class="ccs-setting-name">导出 / 导入数据</div>
-            <div class="ccs-setting-desc">用于备份，或迁移到其他酒馆。</div>
+
+        <div class="cas-setting-row">
+          <div class="cas-setting-text">
+            <div class="cas-setting-name">已删除的聊天记录<span id="cas-archive-count" class="cas-setting-badge"></span></div>
           </div>
-          <div class="ccs-setting-btns">
-            <input id="ccs-export-data" type="button" class="menu_button ccs-btn-secondary ccs-setting-btn" value="导出" />
-            <input id="ccs-import-data" type="button" class="menu_button ccs-btn-secondary ccs-setting-btn" value="导入" />
+          <input id="cas-archive-manage-btn" type="button" class="menu_button cas-btn-secondary cas-setting-btn" value="管理" />
+        </div>
+
+        <div class="cas-settings-section-title"><i class="fa-regular fa-calendar-check"></i> 陪伴日历与入口</div>
+
+        <div class="cas-setting-row">
+          <div class="cas-setting-text">
+            <label class="cas-setting-name" for="cas-quick-cal-toggle">快捷菜单显示「陪伴日历」</label>
+            <div class="cas-setting-desc">在聊天输入框左侧的扩展魔法棒菜单中显示陪伴日历快捷入口。</div>
+          </div>
+          <label class="cas-switch">
+            <input type="checkbox" id="cas-quick-cal-toggle">
+            <span class="cas-switch-slider"></span>
+          </label>
+        </div>
+
+        <div class="cas-settings-section-title"><i class="fa-solid fa-cloud-arrow-up"></i> TauriTavern 同步与数据维护</div>
+
+        <div class="cas-setting-row">
+          <div class="cas-setting-text">
+            <div class="cas-setting-name">导出 / 导入备份</div>
+            <div class="cas-setting-desc">统计缓存与设置已自动随 TauriTavern 数据同步跨电脑手机继承；也可手动导出 JSON 备份（兼容原版备份）。</div>
+          </div>
+          <div class="cas-setting-btns">
+            <input id="cas-export-data" type="button" class="menu_button cas-btn-secondary cas-setting-btn" value="导出" />
+            <input id="cas-import-data" type="button" class="menu_button cas-btn-secondary cas-setting-btn" value="导入" />
           </div>
         </div>
-        <input type="file" id="ccs-import-file" accept=".json,application/json" style="display: none;">
+        <input type="file" id="cas-import-file" accept=".json,application/json" style="display: none;">
+
+        <div class="cas-setting-row" id="cas-migrate-legacy-row">
+          <div class="cas-setting-text">
+            <div class="cas-setting-name">迁移原版本地数据</div>
+            <div class="cas-setting-desc">从当前设备上的原版插件无损合并已删除聊天记录与初遇缓存。</div>
+          </div>
+          <input id="cas-migrate-legacy" type="button" class="menu_button cas-btn-secondary cas-setting-btn" value="一键迁移" />
+        </div>
+
+        <div class="cas-setting-row">
+          <div class="cas-setting-text">
+            <div class="cas-setting-name">重置增量统计缓存</div>
+            <div class="cas-setting-desc">清空预聚合统计与日历缓存以便重新全量校准（不会清除已删除聊天记录和设置）。</div>
+          </div>
+          <input id="cas-reset-cache" type="button" class="menu_button cas-btn-secondary cas-setting-btn" value="重置缓存" />
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- 存档管理模态框 -->
-  <div id="ccs-archive-modal" style="display: none;">
-    <div class="ccs-advanced-modal-content">
-      <div class="ccs-advanced-header">
-        <div class="ccs-advanced-title"><i class="fa-solid fa-box-archive ccs-advanced-title-icon"></i> <span>已删除的聊天记录</span></div>
-        <div class="ccs-advanced-actions">
-          <i id="ccs-archive-close" class="fa-solid fa-xmark ccs-advanced-icon-btn" title="关闭"></i>
+  <!-- 已删除存档管理模态框 -->
+  <div id="cas-archive-modal" style="display: none;">
+    <div class="cas-advanced-modal-content">
+      <div class="cas-advanced-header">
+        <div class="cas-advanced-title"><i class="fa-solid fa-box-archive cas-advanced-title-icon"></i> <span>已删除的聊天记录</span></div>
+        <div class="cas-advanced-actions">
+          <i id="cas-archive-close" class="fa-solid fa-xmark cas-advanced-icon-btn" title="关闭"></i>
         </div>
       </div>
-      <div class="ccs-advanced-body">
-        <div class="ccs-archive-hint">删除记录后，对应统计将不再计入。</div>
-        <div id="ccs-archive-list"></div>
-        <div id="ccs-archive-footer">
-          <label class="ccs-archive-selectall-label"><input type="checkbox" id="ccs-archive-select-all"> 全选</label>
-          <div class="ccs-archive-footer-btns">
-            <input id="ccs-archive-delete-selected" type="button" class="menu_button ccs-btn-secondary ccs-setting-btn" value="删除选中" />
-            <input id="ccs-archive-clear-all" type="button" class="menu_button ccs-btn-secondary ccs-setting-btn" value="清空全部" />
+      <div class="cas-advanced-body">
+        <div class="cas-archive-hint">删除记录后，对应统计将不再计入。</div>
+        <div id="cas-archive-list"></div>
+        <div id="cas-archive-footer">
+          <label class="cas-archive-selectall-label"><input type="checkbox" id="cas-archive-select-all"> 全选</label>
+          <div class="cas-archive-footer-btns">
+            <input id="cas-archive-delete-selected" type="button" class="menu_button cas-btn-secondary cas-setting-btn" value="删除选中" />
+            <input id="cas-archive-clear-all" type="button" class="menu_button cas-btn-secondary cas-setting-btn" value="清空全部" />
           </div>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- 高级统计模态框 -->
-  <div id="ccs-advanced-modal" style="display: none;">
-    <div class="ccs-advanced-modal-content">
-      <div class="ccs-advanced-header">
-        <div class="ccs-advanced-title"><i class="fa-solid fa-chart-line ccs-advanced-title-icon"></i> <span id="ccs-advanced-character-name">详细统计</span></div>
-        <div class="ccs-advanced-actions">
-          <i id="ccs-advanced-close" class="fa-solid fa-xmark ccs-advanced-icon-btn" title="关闭"></i>
+  <!-- 详细统计与羁绊指数模态框 -->
+  <div id="cas-advanced-modal" style="display: none;">
+    <div class="cas-advanced-modal-content">
+      <div class="cas-advanced-header">
+        <div class="cas-advanced-title"><i class="fa-solid fa-chart-line cas-advanced-title-icon"></i> <span id="cas-advanced-character-name">详细统计</span></div>
+        <div class="cas-advanced-actions">
+          <i id="cas-advanced-close" class="fa-solid fa-xmark cas-advanced-icon-btn" title="关闭"></i>
         </div>
       </div>
-      <div class="ccs-advanced-body">
-        <div id="ccs-advanced-loading" style="display: none; text-align: center; padding: 20px;">
-          <div class="ccs-themed-spinner" style="margin: 0 auto 12px;"></div>
-          <span id="ccs-advanced-progress-text">正在分析回忆...</span>
+      <div class="cas-advanced-body">
+        <div id="cas-advanced-loading" style="display: none; text-align: center; padding: 20px;">
+          <div class="cas-themed-spinner" style="margin: 0 auto 12px;"></div>
+          <span id="cas-advanced-progress-text">正在增量分析回忆...</span>
           <div style="width: 100%; height: 4px; background: rgba(128,128,128,0.2); border-radius: 2px; margin-top: 10px; overflow: hidden;">
-            <div id="ccs-advanced-progress-bar" style="width: 0%; height: 100%; background: var(--SmartThemeEmColor); transition: width 0.3s linear;"></div>
+            <div id="cas-advanced-progress-bar" style="width: 0%; height: 100%; background: var(--SmartThemeEmColor); transition: width 0.25s linear;"></div>
+          </div>
+          <div style="margin-top: 12px;">
+            <button type="button" id="cas-advanced-stop-btn" class="cas-stop-inline-btn">停止分析</button>
           </div>
         </div>
-        <div id="ccs-advanced-content">
-          <!-- Bond Index Section -->
-          <div id="ccs-bond-index" class="ccs-bond-index" style="display: none;">
-            <div class="ccs-bond-header">
-              <span class="ccs-bond-label">羁绊指数</span>
+        <div id="cas-advanced-content">
+          <div id="cas-bond-index" class="cas-bond-index" style="display: none;">
+            <div class="cas-bond-header">
+              <span class="cas-bond-label">羁绊指数</span>
             </div>
-            <div class="ccs-bond-stars" id="ccs-bond-stars"></div>
-            <div class="ccs-bond-text" id="ccs-bond-text"></div>
+            <div class="cas-bond-stars" id="cas-bond-stars"></div>
+            <div class="cas-bond-text" id="cas-bond-text"></div>
           </div>
-          <div class="ccs-advanced-section">
-            <div class="ccs-advanced-item">
-              <div class="ccs-advanced-label">今日对话</div>
-              <div class="ccs-advanced-value" id="ccs-today-messages">0 <span class="ccs-advanced-unit">条</span></div>
+          <div class="cas-advanced-section">
+            <div class="cas-advanced-item">
+              <div class="cas-advanced-label">今日对话</div>
+              <div class="cas-advanced-value" id="cas-today-messages">0 <span class="cas-advanced-unit">条</span></div>
             </div>
-            <div class="ccs-advanced-item">
-              <div class="ccs-advanced-label">最高连聊记录</div>
-              <div class="ccs-advanced-value" id="ccs-longest-streak">0 <span class="ccs-advanced-unit">天</span></div>
+            <div class="cas-advanced-item">
+              <div class="cas-advanced-label">最高连聊记录</div>
+              <div class="cas-advanced-value" id="cas-longest-streak">0 <span class="cas-advanced-unit">天</span></div>
             </div>
           </div>
-          <div class="ccs-advanced-card">
-            <div class="ccs-advanced-card-label">聊得最嗨的一天</div>
-            <div class="ccs-advanced-card-date" id="ccs-peak-date">--</div>
-            <div class="ccs-advanced-card-count" id="ccs-peak-count">0 <span class="ccs-advanced-unit">条消息</span></div>
+          <div class="cas-advanced-card">
+            <div class="cas-advanced-card-label">聊得最嗨的一天</div>
+            <div class="cas-advanced-card-date" id="cas-peak-date">--</div>
+            <div class="cas-advanced-card-count" id="cas-peak-count">0 <span class="cas-advanced-unit">条消息</span></div>
           </div>
         </div>
-        <div id="ccs-advanced-error" style="display: none; text-align: center; padding: 20px; color: var(--SmartThemeErrorColor);">
-          当前数据量过大或没有互动，无法计算详细统计。
+        <div id="cas-advanced-error" style="display: none; text-align: center; padding: 20px; color: var(--SmartThemeErrorColor);">
+          当前角色还没有实质对话互动，快去开启一段回忆吧。
         </div>
       </div>
     </div>

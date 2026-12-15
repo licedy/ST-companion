@@ -42,6 +42,7 @@ import {
 import {
   scanCurrentCharacterFast,
   scanCharacterIncremental,
+  buildCurrentCharacterDiagnostics,
   startScopedAbortController,
   cancelScopedScan,
 } from './src/scanner.js';
@@ -708,6 +709,54 @@ import {
       syncSettingsToUI();
       updateStatsUI();
       notifyToast('success', `已完成原版数据合并（涉及 ${charsMigrated} 位角色 / ${entriesMigrated} 条记录）`);
+    });
+
+    $('#cas-copy-diagnostics').on('click', async function () {
+      const $btn = $(this);
+      const prevVal = $btn.val();
+      $btn.prop('disabled', true).val('生成中...');
+      try {
+        const report = await buildCurrentCharacterDiagnostics();
+        let copied = false;
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          try {
+            await navigator.clipboard.writeText(report);
+            copied = true;
+          } catch { /* fallback below */ }
+        }
+        if (!copied) {
+          try {
+            const ta = document.createElement('textarea');
+            ta.value = report;
+            ta.setAttribute('readonly', 'readonly');
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            copied = document.execCommand('copy');
+            ta.remove();
+          } catch { /* ignore */ }
+        }
+        updateStatsUI();
+        if (copied) {
+          notifyToast('success', '已复制当前角色统计诊断摘要（不含任何聊天正文）');
+        } else {
+          const ctx = getSTContext();
+          if (ctx && typeof ctx.callGenericPopup === 'function') {
+            await ctx.callGenericPopup(
+              `<div style="text-align:left;"><div style="margin-bottom:8px;font-weight:600;">当前角色统计诊断（长按全选复制，不含聊天正文）</div><textarea readonly style="width:100%;height:260px;font-size:12px;font-family:monospace;">${escapeHtml(report)}</textarea></div>`,
+              ctx.POPUP_TYPE?.TEXT ?? 1
+            );
+          } else {
+            notifyToast('info', '剪贴板权限受限，请在控制台查看诊断摘要');
+            console.log(report);
+          }
+        }
+      } catch (err) {
+        notifyToast('warning', err?.message || '生成诊断摘要失败');
+      } finally {
+        $btn.prop('disabled', false).val(prevVal);
+      }
     });
 
     $('#cas-reset-cache').on('click', async () => {

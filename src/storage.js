@@ -185,9 +185,14 @@ export function ensureLocalCacheMirrorHydrated() {
 
         const cur = targetChars[avatar];
         const curHasSummary = cur?.summary?.ver === CACHE_SCHEMA_VER;
+        const curHasEmpty = cur?.empty === true && cur?.ver === CACHE_SCHEMA_VER;
         const mHasSummary = mEntry.summary?.ver === CACHE_SCHEMA_VER;
 
-        if (!cur || (!curHasSummary && mHasSummary) || (!cur.checkedStamp && mEntry.checkedStamp)) {
+        // 若 settings.json 中已有跨端同步来的有效 summary/empty，仅在本地镜像时间戳明确更新时才覆盖，确保电脑<->手机同步数据 100% 优先保留
+        if (!cur || (!curHasSummary && !curHasEmpty && mHasSummary)) {
+          targetChars[avatar] = mEntry;
+          restored++;
+        } else if ((mEntry.updatedAt || 0) > (cur.updatedAt || 0) && (mHasSummary || !curHasSummary)) {
           targetChars[avatar] = mEntry;
           restored++;
         }
@@ -670,30 +675,38 @@ export function mergeImportedBackup(data) {
     }
   }
 
-  // 3. 合并增量缓存（兼容 v2 cache 与 v1 encounters/wordRatios）
+  // 3. 合并增量缓存（兼容 v4 跨端完整继承与 v1 旧版备份）
   if (isV2 && data.cache?.chars && typeof data.cache.chars === 'object') {
     for (const [avatar, incCache] of Object.entries(data.cache.chars)) {
       if (!incCache || typeof incCache !== 'object') continue;
       const curCache = getCharSyncCache(avatar, incCache.name);
+      const incNewer = (incCache.updatedAt || 0) >= (curCache.updatedAt || 0);
+
       if (incCache.et && (!curCache.et || incCache.et < curCache.et)) {
         curCache.et = incCache.et;
       }
-      if (incCache.wordRatio && !curCache.wordRatio) {
+      if (incCache.wordRatio && (!curCache.wordRatio || incNewer)) {
         curCache.wordRatio = incCache.wordRatio;
       }
       for (const [fId, fSnap] of Object.entries(incCache.files || {})) {
-        if (!curCache.files[fId] && fSnap?.ver === CACHE_SCHEMA_VER) {
+        if (fSnap?.ver === CACHE_SCHEMA_VER && (!curCache.files[fId] || incNewer)) {
           curCache.files[fId] = fSnap;
         }
       }
-      if (incCache.summary && incCache.summary.ver === CACHE_SCHEMA_VER && !curCache.summary) {
+      if (incCache.summary?.ver === CACHE_SCHEMA_VER && (!curCache.summary || curCache.summary.ver !== CACHE_SCHEMA_VER || incNewer)) {
         curCache.summary = incCache.summary;
+        curCache.ver = CACHE_SCHEMA_VER;
+        curCache.empty = false;
       }
-      if (incCache.lbSnap && incCache.lbSnap.ver === CACHE_SCHEMA_VER && !curCache.lbSnap) {
+      if (incCache.lbSnap?.ver === CACHE_SCHEMA_VER && (!curCache.lbSnap || curCache.lbSnap.ver !== CACHE_SCHEMA_VER || incNewer)) {
         curCache.lbSnap = incCache.lbSnap;
       }
-      if (incCache.empty && !curCache.summary && !curCache.lbSnap) {
+      if (incCache.empty && incCache.ver === CACHE_SCHEMA_VER && !curCache.summary) {
         curCache.empty = true;
+        curCache.ver = CACHE_SCHEMA_VER;
+      }
+      if (incCache.updatedAt && incNewer) {
+        curCache.updatedAt = incCache.updatedAt;
       }
       if (incCache.checkedStamp && !curCache.checkedStamp && incCache.summary?.ver === CACHE_SCHEMA_VER) {
         curCache.checkedStamp = incCache.checkedStamp;

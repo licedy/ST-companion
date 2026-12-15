@@ -33,3 +33,9 @@
 本项目由以下两个酒馆插件重构融合并针对 TauriTavern 深度优化而来，若后续需要对比原版历史逻辑或原始数据口径，可直接读取对应开源仓库参考（无需在本仓库保留 `_legacy` 冗余副本）：
 - 原版统计与卡片参考：`https://github.com/Junejulyz/chat-companion-stats`
 - 原版酒馆日历参考：`https://github.com/ichiko00/tavern-calendar`
+
+---
+
+## 五、 版本与更新日志记录规范
+1. **每次更新必留档**：
+   - 每次完成经用户确认的代码修改或问题修复时，**必须同步递增插件版本号**（同步更新 `manifest.json`、`src/constants.js` 与 `preview/index.html`），并将本次更新的日期、版本号与具体改动条目追加记录至根目录 `CHANGELOG.md` 顶部，确保仓库中每一次改动都有据可查。

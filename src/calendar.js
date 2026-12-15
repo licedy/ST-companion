@@ -27,6 +27,7 @@ import {
   scanAllForCalendar,
   cancelScopedScan,
   isScanActive,
+  attachScanListeners,
 } from './scanner.js';
 
 const WEEKDAYS_CN = ['一', '二', '三', '四', '五', '六', '日'];
@@ -888,7 +889,7 @@ function renderFooterStatus() {
  * 执行增量日历扫描（支持实时进度显示、流式上屏与随时停止保留断点）
  */
 async function runCalendarIncrementalScan(autoLocateAfter = false, showBarImmediately = true, onlyDirtyOrCur = false) {
-  if (!dialogEl || isScanActive('calendar')) return;
+  if (!dialogEl) return;
 
   const progressWrap = dialogEl.querySelector('#cas-cal-progress-wrap');
   const progressText = dialogEl.querySelector('#cas-cal-progress-text');
@@ -956,7 +957,8 @@ function bindCalendarDialogEvents(dlg) {
 
   const closeDialog = () => {
     toggleScopeMenu(false);
-    cancelScopedScan('calendar');
+    // 关闭日历弹窗时不掐断正在后台建立的索引（仅点击“停止”按钮时才中断），让剩余角色静默收尾
+    attachScanListeners('calendar', {});
     if (viewportCleanup) viewportCleanup();
     if (dlg.open) dlg.close();
   };
@@ -998,7 +1000,7 @@ function bindCalendarDialogEvents(dlg) {
 
   dlg.addEventListener('close', () => {
     toggleScopeMenu(false);
-    cancelScopedScan('calendar');
+    attachScanListeners('calendar', {});
     if (viewportCleanup) viewportCleanup();
   });
 
@@ -1206,10 +1208,9 @@ export async function openCompanionCalendar(options = {}) {
   }
   attachVisualViewportSync(dlg);
 
-  // 首次或升级后若有未建库角色（pendingChars > 0），显示进度条一次性建完；
-  // 建库完成后（pendingChars === 0），每次打开 0ms 秒出，后台仅静默核对当前正在聊的角色与实际有新变动的角色，绝不再重扫全库！
-  if (calState.totalChars > 0 && !isScanActive('calendar')) {
-    if (calState.pendingChars > 0) {
+  // 若后台上次打开启动的建库仍在运行，直接无缝接管实时进度；否则按是否还有未建库角色决定显式建库或 0ms 静默核对
+  if (calState.totalChars > 0) {
+    if (isScanActive('calendar') || calState.pendingChars > 0) {
       runCalendarIncrementalScan(calState.activeChars <= 1, true, false);
     } else {
       runCalendarIncrementalScan(false, false, true);

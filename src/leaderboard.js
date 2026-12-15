@@ -15,6 +15,8 @@ import {
   getCachedLeaderboardInstant,
   getLeaderboardCacheStatus,
   cancelScopedScan,
+  isScanActive,
+  attachScanListeners,
 } from './scanner.js';
 import { escapeHtml } from './date-utils.js';
 
@@ -335,7 +337,8 @@ export function bindGlobalLeaderboardEvents(showPreviewCallback, onSettingsSync 
   }
 
   function closeGlobalModal() {
-    cancelScopedScan('leaderboard');
+    // 关闭弹窗时不掐断正在后台收尾的建库任务（解绑 UI 回调让其静默跑完，下次点开直接秒开；仅点击“暂停”按钮时才中断）
+    attachScanListeners('leaderboard', {});
     $('#cas-global-sync-bar').hide();
     $('#cas-global-refresh-btn').removeClass('is-spinning');
     $('body').removeClass('cas-no-scroll');
@@ -372,9 +375,10 @@ export function bindGlobalLeaderboardEvents(showPreviewCallback, onSettingsSync 
         return;
       }
 
-      // 仅有少量新增/未校准角色需后台增量校验（支持边校准边实时刷新榜单前排数字）
+      // 仅有未建库或新增角色需后台增量校验（显示真实已完成数与当前角色存档进度，关窗后后台自动续跑不重来）
+      const needVisibleBar = status.pendingChars > 2 || isScanActive('leaderboard');
       $refreshBtn.addClass('is-spinning');
-      if (status.pendingChars > 3) {
+      if (needVisibleBar) {
         $syncText.text(`正在后台补齐未索引角色 (${status.cachedChars}/${status.totalChars})...`);
         $syncBar.show();
       } else {
@@ -384,9 +388,12 @@ export function bindGlobalLeaderboardEvents(showPreviewCallback, onSettingsSync 
       try {
         const freshData = await scanGlobalLeaderboard({
           forceRefresh: false,
-          onProgress: (done, total) => {
-            if (status.pendingChars > 3) {
-              $syncText.text(`正在后台补齐未索引角色 (${done}/${total})...`);
+          onProgress: (done, total, _dirty, detail = '') => {
+            if (!$modal.hasClass('cas-modal-visible')) return;
+            if (needVisibleBar || detail) {
+              const suffix = detail ? ` · ${detail}` : '';
+              $syncText.text(`正在后台补齐未索引角色 (${done}/${total}${suffix})...`);
+              $syncBar.show();
             }
           },
           onBatchUpdated: (liveList) => {
@@ -403,8 +410,10 @@ export function bindGlobalLeaderboardEvents(showPreviewCallback, onSettingsSync 
           console.warn('[CompanionAssistant] Incremental leaderboard sync warning:', err);
         }
       } finally {
-        $syncBar.hide();
-        $refreshBtn.removeClass('is-spinning');
+        if ($modal.hasClass('cas-modal-visible')) {
+          $syncBar.hide();
+          $refreshBtn.removeClass('is-spinning');
+        }
       }
       return;
     }
@@ -412,7 +421,7 @@ export function bindGlobalLeaderboardEvents(showPreviewCallback, onSettingsSync 
     // 首次无缓存建立索引，或用户手动点击右上角全量刷新
     $syncBar.hide();
     $list.empty();
-    $('#cas-global-progress-text').text(forceFull ? '正在重新校验全库角色...' : '首次建立排行缓存（完成后下次秒开）...');
+    $('#cas-global-progress-text').text(forceFull ? '正在重新校验全库角色...' : '首次建立排行缓存（完成后跨端同步秒开）...');
     $('#cas-global-progress-bar').css('width', '2%');
     $spinner.show();
     $refreshBtn.addClass('is-spinning');
@@ -420,11 +429,22 @@ export function bindGlobalLeaderboardEvents(showPreviewCallback, onSettingsSync 
     try {
       const statsData = await scanGlobalLeaderboard({
         forceRefresh: forceFull,
-        onProgress: (done, total) => {
+        onProgress: (done, total, _dirty, detail = '') => {
+          if (!$modal.hasClass('cas-modal-visible')) return;
           const pct = Math.round((done / Math.max(1, total)) * 100);
           const prefix = forceFull ? '正在重新校验' : '首次建立缓存';
-          $('#cas-global-progress-text').text(`${prefix}... (${done}/${total})`);
+          const suffix = detail ? ` · ${detail}` : '';
+          $('#cas-global-progress-text').text(`${prefix} (${done}/${total}${suffix})...`);
           $('#cas-global-progress-bar').css('width', `${pct}%`);
+        },
+        onBatchUpdated: (liveList) => {
+          if (!$modal.hasClass('cas-modal-visible') || forceFull) return;
+          if (liveList.length >= 5) {
+            $spinner.hide();
+            $syncBar.show();
+            $modal.data('tempStatsData', liveList);
+            renderGlobalLeaderboardList(liveList, getActiveTab(), true);
+          }
         },
       });
 

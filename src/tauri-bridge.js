@@ -377,10 +377,10 @@ export async function fetchCharacterChatsList(avatar, charIndex = -1, signal = n
 }
 
 /**
- * 读取单个聊天文件的全部有效消息数组
- * 优先兼容标准 /api/chats/get，标准化不同后端返回格式
+ * 读取单个聊天文件的全部行数组（含第 0 行 chat_metadata 头与全部消息对象）
+ * 严格校验服务端返回结构：若后端因超大文件或异常返回 { error } 等非消息结构，明确抛出异常触发无损元数据保底，绝不静默伪装为空数组 []
  */
-export async function fetchChatMessages(avatar, charName, fileName, signal = null) {
+export async function fetchChatMessages(avatar, charName, fileName, signal = null, timeoutMs = 60000) {
   const cleanFileName = String(fileName || '').replace(/\.jsonl?$/i, '');
   if (!cleanFileName || !avatar) return [];
 
@@ -392,17 +392,25 @@ export async function fetchChatMessages(avatar, charName, fileName, signal = nul
       avatar_url: avatar,
       file_name: cleanFileName,
     }),
-  }, 45000, signal);
+  }, timeoutMs, signal);
 
+  if (!chatData) {
+    throw new Error('Empty chat payload returned from /api/chats/get');
+  }
   if (Array.isArray(chatData)) return chatData;
-  if (chatData && typeof chatData === 'object') {
+  if (typeof chatData === 'object') {
+    if (chatData.error) {
+      throw new Error(typeof chatData.error === 'string' ? chatData.error : 'Backend error reading chat file');
+    }
     if (Array.isArray(chatData.chat)) return chatData.chat;
     if (Array.isArray(chatData.messages)) return chatData.messages;
-    return Object.values(chatData).filter(
-      item => item && typeof item === 'object' && (item.mes !== undefined || item.is_user !== undefined)
+    const vals = Object.values(chatData).filter(
+      item => item && typeof item === 'object' && (item.mes !== undefined || item.is_user !== undefined || item.chat_metadata !== undefined)
     );
+    if (vals.length > 0) return vals;
+    throw new Error('Unrecognized non-array chat payload from /api/chats/get');
   }
-  return [];
+  throw new Error('Invalid chat response type');
 }
 
 /**

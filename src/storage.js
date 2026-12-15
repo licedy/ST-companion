@@ -8,6 +8,7 @@ import {
   LEGACY_BACKUP_TYPE,
   DEFAULT_SETTINGS,
   MIN_VALID_TIMESTAMP,
+  CACHE_SCHEMA_VER,
 } from './constants.js';
 import {
   getExtensionSettingsRoot,
@@ -16,7 +17,7 @@ import {
   getCurrentCharacterInfo,
   clearAllLocalFileRecords,
 } from './tauri-bridge.js';
-import { inferParentChatId } from './dedup.js';
+import { inferParentChatId, parseChatItemsCount } from './dedup.js';
 
 let storageDirty = false;
 let batchSaveTimer = null;
@@ -32,9 +33,16 @@ export function getPluginStore() {
   const store = root[EXTENSION_KEY];
   if (!store.v) store.v = 2;
 
-  // 1. 设置项（深拷贝补全默认值）
+  // 1. 设置项（深拷贝补全默认值，并将旧版双开关平滑归并为唯一 dedupEnabled 总开关）
   if (!store.settings || typeof store.settings !== 'object') {
     store.settings = {};
+  }
+  if (store.settings.dedupEnabled === undefined) {
+    if (typeof store.settings.dedupBranches === 'boolean' || typeof store.settings.dedupFloors === 'boolean') {
+      store.settings.dedupEnabled = Boolean(store.settings.dedupBranches || store.settings.dedupFloors);
+    } else {
+      store.settings.dedupEnabled = true;
+    }
   }
   for (const [k, defVal] of Object.entries(DEFAULT_SETTINGS)) {
     if (store.settings[k] === undefined) {
@@ -43,6 +51,8 @@ export function getPluginStore() {
       store.settings[k] = { ...defVal, ...store.settings[k] };
     }
   }
+  store.settings.dedupBranches = Boolean(store.settings.dedupEnabled);
+  store.settings.dedupFloors = Boolean(store.settings.dedupEnabled);
 
   // 2. 已删除聊天与初遇时间兜底账本
   if (!store.archive || typeof store.archive !== 'object') {
@@ -67,9 +77,27 @@ export function getSettings() {
   return getPluginStore().settings;
 }
 
+export function isDedupEnabled(settings = getSettings()) {
+  if (typeof settings?.dedupEnabled === 'boolean') return settings.dedupEnabled;
+  return Boolean(settings?.dedupBranches || settings?.dedupFloors);
+}
+
 export function updateSettings(patch) {
   const settings = getSettings();
-  Object.assign(settings, patch);
+  const nextPatch = { ...patch };
+  if (typeof nextPatch.dedupEnabled === 'boolean') {
+    nextPatch.dedupBranches = nextPatch.dedupEnabled;
+    nextPatch.dedupFloors = nextPatch.dedupEnabled;
+  } else if (typeof nextPatch.dedupBranches === 'boolean' || typeof nextPatch.dedupFloors === 'boolean') {
+    const unified = Boolean(
+      (typeof nextPatch.dedupBranches === 'boolean' ? nextPatch.dedupBranches : settings.dedupBranches) ||
+      (typeof nextPatch.dedupFloors === 'boolean' ? nextPatch.dedupFloors : settings.dedupFloors)
+    );
+    nextPatch.dedupEnabled = unified;
+    nextPatch.dedupBranches = unified;
+    nextPatch.dedupFloors = unified;
+  }
+  Object.assign(settings, nextPatch);
   markStorageDirty(true);
   return settings;
 }
@@ -182,7 +210,9 @@ export function migrateFromLegacy(silentAuto = false) {
       const parsed = JSON.parse(rawCcsSettings);
       if (parsed && typeof parsed === 'object') {
         if (typeof parsed.excludeCheckpoints === 'boolean') {
+          store.settings.dedupEnabled = parsed.excludeCheckpoints;
           store.settings.dedupBranches = parsed.excludeCheckpoints;
+          store.settings.dedupFloors = parsed.excludeCheckpoints;
         }
         if (typeof parsed.showDeletedChats === 'boolean') {
           store.settings.showDeletedChats = parsed.showDeletedChats;
@@ -191,6 +221,8 @@ export function migrateFromLegacy(silentAuto = false) {
     }
     const rawTcalMerge = localStorage.getItem('tcal-merge-copies');
     if (rawTcalMerge === 'true') {
+      store.settings.dedupEnabled = true;
+      store.settings.dedupBranches = true;
       store.settings.dedupFloors = true;
     }
 
@@ -255,11 +287,11 @@ function mergeSingleCharacterArchive(targetArchive, avatar, incRec, now) {
 
   for (const [id, e] of Object.entries(incRec.chats || {})) {
     if (!e || typeof e !== 'object') continue;
-    const incN = parseInt(e.n, 10) || 0;
+    const incN = parseChatItemsCount(e.n);
     if (incN <= 1) continue;
     const cur = rec.chats[id];
     if (cur && !cur.gone) continue; // 本地活文件以实时为准
-    if (!cur || incN > (parseInt(cur.n, 10) || 0)) {
+    if (!cur || incN > parseChatItemsCount(cur.n)) {
       rec.chats[id] = {
         itg: e.itg ? String(e.itg) : (cur?.itg || null),
         n: incN,
@@ -305,7 +337,7 @@ export function applyChatArchiveSnapshot(avatarKey, charName, chats, autoFlush =
     // 冻结已消失的文件；≤1 楼的纯开场白废档直接清理
     for (const [id, e] of Object.entries(rec.chats)) {
       if (liveIds.has(id)) continue;
-      if ((parseInt(e.n, 10) || 0) <= 1) {
+      if (parseChatItemsCount(e.n) <= 1) {
         delete rec.chats[id];
         dirty = true;
         continue;
@@ -336,7 +368,7 @@ export function applyChatArchiveSnapshot(avatarKey, charName, chats, autoFlush =
 
       const entry = {
         itg: itg || old?.itg || null,
-        n: parseInt(chat.chat_items, 10) || 0,
+        n: parseChatItemsCount(chat.chat_items),
         fs: chat.file_size || '',
         lm: chat.last_mes || '',
         mc: inferParentChatId(chat, liveIds) || old?.mc || null,
@@ -572,9 +604,16 @@ export function mergeImportedBackup(data) {
           store.settings[k] = data.settings[k];
         }
       }
+      if (data.settings.dedupEnabled === undefined) {
+        store.settings.dedupEnabled = Boolean(data.settings.dedupBranches || data.settings.dedupFloors);
+      }
+      store.settings.dedupBranches = Boolean(store.settings.dedupEnabled);
+      store.settings.dedupFloors = Boolean(store.settings.dedupEnabled);
     } else {
       if (typeof data.settings.excludeCheckpoints === 'boolean') {
+        store.settings.dedupEnabled = data.settings.excludeCheckpoints;
         store.settings.dedupBranches = data.settings.excludeCheckpoints;
+        store.settings.dedupFloors = data.settings.excludeCheckpoints;
       }
       if (typeof data.settings.showDeletedChats === 'boolean') {
         store.settings.showDeletedChats = data.settings.showDeletedChats;
@@ -594,20 +633,20 @@ export function mergeImportedBackup(data) {
         curCache.wordRatio = incCache.wordRatio;
       }
       for (const [fId, fSnap] of Object.entries(incCache.files || {})) {
-        if (!curCache.files[fId]) {
+        if (!curCache.files[fId] && fSnap?.ver === CACHE_SCHEMA_VER) {
           curCache.files[fId] = fSnap;
         }
       }
-      if (incCache.summary && !curCache.summary) {
+      if (incCache.summary && incCache.summary.ver === CACHE_SCHEMA_VER && !curCache.summary) {
         curCache.summary = incCache.summary;
       }
-      if (incCache.lbSnap && !curCache.lbSnap) {
+      if (incCache.lbSnap && incCache.lbSnap.ver === CACHE_SCHEMA_VER && !curCache.lbSnap) {
         curCache.lbSnap = incCache.lbSnap;
       }
       if (incCache.empty && !curCache.summary && !curCache.lbSnap) {
         curCache.empty = true;
       }
-      if (incCache.checkedStamp && !curCache.checkedStamp) {
+      if (incCache.checkedStamp && !curCache.checkedStamp && incCache.summary?.ver === CACHE_SCHEMA_VER) {
         curCache.checkedStamp = incCache.checkedStamp;
       }
     }

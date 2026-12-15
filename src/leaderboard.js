@@ -6,6 +6,7 @@ import {
 } from './tauri-bridge.js';
 import {
   getSettings,
+  isDedupEnabled,
   updateSettings,
 } from './storage.js';
 import {
@@ -93,7 +94,7 @@ export async function generateGlobalShareImage(dataList, tab) {
   syncHostThemeVars();
   const themeSnap = getHostThemeSnapshot();
   const settings = getSettings();
-  const isDedup = Boolean(settings.dedupBranches || settings.dedupFloors);
+  const isDedup = isDedupEnabled(settings);
 
   const sampleEl = document.querySelector('.cas-global-title') || document.body;
   const baseFontFamily = getComputedStyle(sampleEl).fontFamily || '"LXGW Neo XiHei", "PingFang SC", sans-serif';
@@ -327,8 +328,7 @@ export function bindGlobalLeaderboardEvents(showPreviewCallback, onSettingsSync 
   }
 
   function syncDedupCheckboxUI() {
-    const s = getSettings();
-    const active = Boolean(s.dedupBranches || s.dedupFloors);
+    const active = isDedupEnabled(getSettings());
     $('#cas-global-dedup-chk').prop('checked', active);
     $('.cas-global-dedup-pill').toggleClass('is-checked', active);
   }
@@ -477,8 +477,7 @@ export function bindGlobalLeaderboardEvents(showPreviewCallback, onSettingsSync 
     const enabled = $(this).is(':checked');
     $('.cas-global-dedup-pill').toggleClass('is-checked', enabled);
     updateSettings({
-      dedupBranches: enabled,
-      dedupFloors: enabled,
+      dedupEnabled: enabled,
     });
     if (typeof onSettingsSync === 'function') {
       onSettingsSync();

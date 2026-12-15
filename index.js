@@ -25,6 +25,7 @@ import {
 } from './src/date-utils.js';
 import {
   getSettings,
+  isDedupEnabled,
   updateSettings,
   migrateFromLegacy,
   hasLegacyDataAvailable,
@@ -131,22 +132,16 @@ import {
       $('#cas-style-select').val(s.shareStyle);
     }
 
-    // 设置弹窗开关
-    $('#cas-dedup-branches').prop('checked', Boolean(s.dedupBranches));
-    $('#cas-branch-strategy').val(s.branchStrategy === 'longest' ? 'longest' : 'merge');
-    $('#cas-branch-strategy-row').toggle(Boolean(s.dedupBranches));
-    $('#cas-dedup-floors').prop('checked', Boolean(s.dedupFloors));
+    // 设置弹窗开关（全局唯一去重开关）
+    const dedupOn = isDedupEnabled(s);
+    $('#cas-dedup-enabled').prop('checked', dedupOn);
     $('#cas-show-deleted').prop('checked', Boolean(s.showDeletedChats));
     $('#cas-quick-cal-toggle').prop('checked', Boolean(s.showQuickCalendarBtn));
 
     // 主面板右上角去重状态小徽章
     const $badge = $('#cas-dedup-badge');
-    if (s.dedupBranches && s.dedupFloors) {
-      $badge.text('分支+楼层去重').show();
-    } else if (s.dedupBranches) {
-      $badge.text('分支去重').show();
-    } else if (s.dedupFloors) {
-      $badge.text('楼层去重').show();
+    if (dedupOn) {
+      $badge.text('去重').show();
     } else {
       $badge.hide();
     }
@@ -658,21 +653,8 @@ import {
       if (e.target === this) closeSettingsModal();
     });
 
-    $('#cas-dedup-branches').on('change', function () {
-      const val = $(this).is(':checked');
-      updateSettings({ dedupBranches: val });
-      syncSettingsToUI();
-      updateStatsUI();
-    });
-
-    $('#cas-branch-strategy').on('change', function () {
-      updateSettings({ branchStrategy: $(this).val() === 'longest' ? 'longest' : 'merge' });
-      syncSettingsToUI();
-      updateStatsUI();
-    });
-
-    $('#cas-dedup-floors').on('change', function () {
-      updateSettings({ dedupFloors: $(this).is(':checked') });
+    $('#cas-dedup-enabled').on('change', function () {
+      updateSettings({ dedupEnabled: $(this).is(':checked') });
       syncSettingsToUI();
       updateStatsUI();
     });

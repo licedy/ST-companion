@@ -18,6 +18,7 @@ import {
 import { hash53 } from './dedup.js';
 import {
   getSettings,
+  isDedupEnabled,
   updateSettings,
 } from './storage.js';
 import {
@@ -344,9 +345,9 @@ function ensureCalendarDialog() {
             </div>
           </div>
 
-          <label class="cas-cal-dedup-toggle" title="与陪伴助手设置实时联动：合并分支公共前置楼层并剔除刷屏重复楼层">
+          <label class="cas-cal-dedup-toggle" title="全局同步：仅统计真实互动，剔除分支复制与同楼重Roll重复计数">
             <input type="checkbox" id="cas-cal-dedup-chk" />
-            <span>合并重复分支/楼层</span>
+            <span>去重统计</span>
           </label>
         </div>
       </div>
@@ -543,7 +544,7 @@ function renderCalendarUI() {
 
   const dedupChk = dialogEl.querySelector('#cas-cal-dedup-chk');
   if (dedupChk) {
-    dedupChk.checked = Boolean(settings.dedupBranches || settings.dedupFloors);
+    dedupChk.checked = isDedupEnabled(settings);
   }
 
   renderScopeDropdown();
@@ -869,7 +870,7 @@ function renderFooterStatus() {
 
   const activeDaysCount = Object.keys(calState.daysData).length;
   const settings = getSettings();
-  const dedupLabel = (settings.dedupBranches || settings.dedupFloors) ? '已开启去重' : '原始不去重';
+  const dedupLabel = isDedupEnabled(settings) ? '已开启去重' : '原始不去重';
 
   if (calState.indexedChars === 0 && calState.totalChars > 0) {
     statusEl.textContent = `共 ${calState.totalChars} 位角色 · 正在准备增量整理日历足迹...`;
@@ -1095,8 +1096,7 @@ function bindCalendarDialogEvents(dlg) {
   dlg.querySelector('#cas-cal-dedup-chk').addEventListener('change', (e) => {
     const enabled = Boolean(e.target.checked);
     updateSettings({
-      dedupBranches: enabled,
-      dedupFloors: enabled,
+      dedupEnabled: enabled,
     });
     calState.lastStatusText = '';
     reloadCalendarFromSyncCache(false);

@@ -11,11 +11,14 @@ export const LEGACY_BACKUP_TYPE = 'chat-companion-stats-backup';
 // 2015-01-01，早于酒馆诞生的时间戳视为异常脏数据
 export const MIN_VALID_TIMESTAMP = 1420070400000;
 
+// 统计与去重缓存结构版本号（升级后自动作废旧版算错的 v1/v2 缓存并无缝重算）
+export const CACHE_SCHEMA_VER = 3;
+
 export const DEFAULT_SETTINGS = {
-  // 统计去重配置
-  dedupBranches: true,          // 去除重复分支（检查点 / 分支副本）
-  branchStrategy: 'merge',      // 'merge': 配合楼层去重保留各支线独有剧情; 'longest': 同一分支家族仅计最长主线
-  dedupFloors: true,            // 去除重复楼层（跨分支公共前置楼层 & 同对话重复楼层）
+  // 全局唯一去重开关（开启后：跨分支复制楼层与同楼多次重Roll均只计 1 次真实互动，不同支线新聊剧情完整保留）
+  dedupEnabled: true,
+  dedupBranches: true,
+  dedupFloors: true,
 
   // 存档与入口配置
   showDeletedChats: false,      // 统计已删除的聊天记录

@@ -1,11 +1,15 @@
-// 防卡死流式/增量统计扫描引擎
-// 一次增量扫描同时服务于：主面板统计、查看更多（详细统计+羁绊指数）、全局排行、陪伴日历
+// 防卡死流式/增量统计扫描引擎 (Schema v3 — 全界面唯一真实互动去重口径)
+// 一次增量扫描同时驱动：主面板统计、分享卡片、查看更多（详细统计+羁绊指数）、全局陪伴排行、陪伴日历
 // 核心保障：
-// 1. 角色级活跃戳 (checkedStamp) + 文件级指纹 (sig) 双层增量命中：未变动角色 0 网络请求直接秒开
-// 2. 时间切片 (Time-Slicing) 让步：每 12ms 主动释放主线程，TauriTavern 570+ 角色卡绝不假死
-// 3. 排行榜双口径快照 (lbSnap: raw + dedup) 持久化：秒开排行、0ms 实时切换去重开关
-// 4. 全链路 AbortController 支持随时中断 + 断点续扫检查点落盘
+// 1. 单档零误删 + 真实互动回合去重：同楼重 Roll（含跨分支重 Roll）与分支复制公共楼层只计 1 次，不同支线新聊剧情完整保留
+// 2. 全界面口径 100% 统一：主面板、查看更多、排行榜、日历全部共用同一份 v3 summary（raw / dedup 双桶 0ms 切换）
+// 3. 53MB+ 超大档防崩与无损元数据保底：超大文件动态放宽超时；若超内存上限或读取异常，自动按 chat_items 与 file_size 无损保底，绝不缩水为 0
+// 4. 批量导入同分钟合成时间戳隔离：保留全部真实总楼层与字数，同时防止单分钟导入上千楼刷爆「聊得最嗨的一天」
 
+import {
+  CACHE_SCHEMA_VER,
+  MIN_VALID_TIMESTAMP,
+} from './constants.js';
 import {
   getAllCharacters,
   getCurrentCharacterInfo,
@@ -14,7 +18,6 @@ import {
   fetchChatMessages,
   createTimeSlicer,
   yieldToMain,
-  isTauriEnv,
   isMobileDevice,
   getLocalFileRecords,
   setLocalFileRecords,
@@ -30,13 +33,17 @@ import {
 } from './date-utils.js';
 import {
   hash53,
+  parseChatItemsCount,
   cleanAndCountMessage,
-  computeMessageFloorHash,
+  computeRawContentHash,
+  buildFileTurnDedupKeys,
   computeBranchLineageHash,
+  isExplicitBranchFileName,
   filterDuplicateBranchChats,
 } from './dedup.js';
 import {
   getSettings,
+  isDedupEnabled,
   getArchive,
   getSyncCache,
   getCharSyncCache,
@@ -47,7 +54,15 @@ import {
 } from './storage.js';
 import { calculateAdvancedStatsFromDayMap } from './bond-index.js';
 
-// 各场景独立的 AbortController 槽位，切角色/关弹窗/点停止时立即取消对应后台任务
+// 单文件全文 JSON 解析安全内存上限（桌面端 120MB 可直接解析 53MB 大档；移动端 WebView 限制 38MB 防闪退并启用无损元数据保底）
+const MAX_FULL_PARSE_BYTES_DESKTOP = 120 * 1024 * 1024;
+const MAX_FULL_PARSE_BYTES_MOBILE = 38 * 1024 * 1024;
+
+// 单文件同一分钟内超过该楼层数，判定为外部导入/脚本批处理生成的合成时间戳（保留总对话数，不计入单日手打峰值）
+const SYNTHETIC_BATCH_PER_MINUTE_LIMIT = 25;
+// 单文件单日灌入超高楼层且占全文件绝大多数时，判定为单日批量导入时间戳
+const SYNTHETIC_SINGLE_DAY_DUMP_LIMIT = 1500;
+
 const activeControllers = {
   panel: null,
   deep: null,
@@ -78,8 +93,27 @@ function stripExt(fileName) {
   return String(fileName || '').replace(/\.jsonl?$/i, '');
 }
 
+export function isValidV3Summary(summary) {
+  return Boolean(
+    summary &&
+    summary.ver === CACHE_SCHEMA_VER &&
+    summary.raw &&
+    summary.dedup &&
+    typeof summary.filesSig === 'string' &&
+    !summary.filesSig.startsWith('partial:')
+  );
+}
+
+function isUsableSummary(summary) {
+  return Boolean(summary && summary.ver === CACHE_SCHEMA_VER && summary.raw && summary.dedup);
+}
+
+function isValidV3LbSnap(lbSnap) {
+  return Boolean(lbSnap && lbSnap.ver === CACHE_SCHEMA_VER);
+}
+
 /**
- * 提取酒馆角色对象上的轻量活跃戳（无聊天变动时恒定不变，用于跳过 500+ 未变动角色的 HTTP 请求）
+ * 提取酒馆角色对象上的轻量活跃戳（无聊天变动时恒定不变，用于跳过 500+ 未变动角色的网络请求）
  */
 export function getCharActivityStamp(char) {
   if (!char || typeof char !== 'object') return '';
@@ -96,17 +130,17 @@ function findCharObjByAvatar(avatar) {
 }
 
 /**
- * 构造单文件变更指纹：楼数 + 字节大小 + 最后消息摘要
+ * 构造单文件变更指纹：安全楼数 + 字节大小 + 最后消息摘要
  */
 export function computeFileSig(chat) {
-  const items = parseInt(chat?.chat_items, 10) || 0;
+  const items = parseChatItemsCount(chat?.chat_items);
   const bytes = Math.round(parseFileSizeToBytes(chat?.file_size));
   const lm = String(chat?.last_mes || '').slice(0, 24);
   return `${items}|${bytes}|${lm}`;
 }
 
 /**
- * 构造角色名下所有在世存档集合的整体指纹（用于跨端同步零秒命中判断）
+ * 构造角色名下所有在世存档集合的整体指纹
  */
 export function computeCharacterFilesSetSig(liveChats) {
   if (!Array.isArray(liveChats) || liveChats.length === 0) return 'empty';
@@ -117,22 +151,37 @@ export function computeCharacterFilesSetSig(liveChats) {
 }
 
 /**
- * 根据在世聊天元数据列表，一次性计算排行榜所需的「原始口径」与「分支去重口径」轻量快照
+ * 计算角色在世单档的最高元数据楼层数（用于去重结果的硬性下界校验：总互动绝不可能低于单个主存档自身楼层）
+ */
+function getMaxSingleLiveChatItems(liveChats) {
+  if (!Array.isArray(liveChats) || liveChats.length === 0) return 0;
+  let maxItems = 0;
+  for (const c of liveChats) {
+    const n = parseChatItemsCount(c?.chat_items);
+    if (n > maxItems) maxItems = n;
+  }
+  return maxItems;
+}
+
+/**
+ * 根据在世聊天元数据列表生成轻量快照 lbSnap（供单存档角色 0 请求秒算，以及多存档角色未深度扫描前兜底）
  */
 function buildLbSnapFromLiveChats(liveChats, charCache) {
   const filesSig = computeCharacterFilesSetSig(liveChats);
   if (!Array.isArray(liveChats) || liveChats.length === 0) {
-    return { filesSig: 'empty', raw: null, dedup: null };
+    return { ver: CACHE_SCHEMA_VER, filesSig: 'empty', fileCount: 0, maxSingle: 0, raw: null, dedup: null };
   }
 
-  function summarizeList(list) {
+  const maxSingle = getMaxSingleLiveChatItems(liveChats);
+
+  function summarizeList(list, enforceMinFloor = 0) {
     let m = 0;
     let b = 0;
     let earliest = charCache?.et ? new Date(charCache.et) : null;
     let active = false;
 
     for (const c of list) {
-      const n = parseInt(c.chat_items, 10) || 0;
+      const n = parseChatItemsCount(c.chat_items);
       const bytes = Math.round(parseFileSizeToBytes(c.file_size));
       m += n;
       b += bytes;
@@ -141,6 +190,11 @@ function buildLbSnapFromLiveChats(liveChats, charCache) {
       if (t?.dateObject && (!earliest || t.dateObject < earliest)) {
         earliest = t.dateObject;
       }
+    }
+
+    if (enforceMinFloor > m) {
+      m = enforceMinFloor;
+      if (m > 1) active = true;
     }
 
     if (!earliest) {
@@ -158,11 +212,17 @@ function buildLbSnapFromLiveChats(liveChats, charCache) {
     };
   }
 
-  const dedupChats = filterDuplicateBranchChats(liveChats, charCache?.files);
+  const dedupChats = liveChats.length <= 1
+    ? liveChats
+    : filterDuplicateBranchChats(liveChats, charCache?.files);
+
   return {
+    ver: CACHE_SCHEMA_VER,
     filesSig,
-    raw: summarizeList(liveChats),
-    dedup: summarizeList(dedupChats),
+    fileCount: liveChats.length,
+    maxSingle,
+    raw: summarizeList(liveChats, maxSingle),
+    dedup: summarizeList(dedupChats, maxSingle),
   };
 }
 
@@ -175,10 +235,10 @@ function getArchivedChatsForAvatar(avatar) {
   const out = [];
   for (const [id, e] of Object.entries(rec.chats)) {
     if (!e?.gone) continue;
-    if ((parseInt(e.n, 10) || 0) <= 1) continue;
+    if (parseChatItemsCount(e.n) <= 1) continue;
     out.push({
       file_name: `${id}.jsonl`,
-      chat_items: e.n,
+      chat_items: parseChatItemsCount(e.n),
       file_size: e.fs,
       last_mes: e.lm,
       chat_metadata: {
@@ -192,30 +252,11 @@ function getArchivedChatsForAvatar(avatar) {
 }
 
 /**
- * 根据当前去重设置，从角色的预聚合 summary 中选取对应口径的数据
- * 四种预聚合口径随时切换 0ms 生效：
- * - raw: 不去重
- * - longest: 仅去除重复分支（同一家族保留最长主线）
- * - mergeDedup: 跨全部分支合并去除重复楼层（公共前置楼层只计 1 次，各分支独有剧情全保留）
- * - longestDedup: 仅保留最长主线分支 + 剔除主线内部的重复刷屏楼层
+ * 根据全局唯一去重开关，从角色的预聚合 summary 中选取对应桶（dedup / raw）
  */
 export function pickModeFromSummary(summary, settings = getSettings()) {
-  if (!summary) return null;
-  const { dedupBranches, branchStrategy, dedupFloors } = settings;
-
-  if (dedupBranches && dedupFloors) {
-    if (branchStrategy === 'longest') {
-      return summary.longestDedup || summary.mergeDedup || summary.raw;
-    }
-    return summary.mergeDedup || summary.longestDedup || summary.raw;
-  }
-  if (dedupFloors) {
-    return summary.mergeDedup || summary.raw;
-  }
-  if (dedupBranches) {
-    return summary.longest || summary.raw;
-  }
-  return summary.raw;
+  if (!isUsableSummary(summary)) return null;
+  return isDedupEnabled(settings) ? (summary.dedup || summary.raw) : summary.raw;
 }
 
 /**
@@ -234,25 +275,95 @@ function compactDaysToCountMap(compactDays) {
 }
 
 /**
- * 对单个角色的单个聊天文件执行分片解析
- * 返回 { fileMeta, floorTuples }
- * floorTuples 每项为紧凑 5 元组: [hash53, words, isUserBit(1|0), dayKey(""), hhmm(-1|int)]
+ * 构造超大存档或读取异常时的「无损元数据保底记录」
+ * - 完整保留该档的真实楼层数 (chat_items)、字节容量与估算字数，绝不将 53MB / 1337 楼大档丢弃成 0 条！
+ * - 保底元组不写入具体单日 dayKey（置为 ''），防止把 1337 楼一次性堆到某一天造成假单日峰值
  */
-async function parseSingleChatFile(avatar, charName, chatObj, maybeYield, signal) {
+function buildMetadataFallbackFileRecord(chatObj, charCache, transientFailure = false) {
   const fileId = stripExt(chatObj.file_name);
   const sig = computeFileSig(chatObj);
-  const messages = await fetchChatMessages(avatar, charName, fileId, signal);
+  const fileBytes = parseFileSizeToBytes(chatObj.file_size);
+  const metaItems = parseChatItemsCount(chatObj.chat_items);
+  const estCount = metaItems > 0 ? metaItems : Math.max(1, Math.round(fileBytes / 2048));
 
-  let totalWords = 0;
-  let validCount = 0;
-  let userCount = 0;
-  let charCount = 0;
-  let earliestMs = null;
-  let latestMs = null;
-  let invalidDates = 0;
+  const ratio = charCache?.wordRatio || 32.5;
+  const totalWords = Math.round((fileBytes / 1024) * ratio);
+  const avgWords = estCount > 0 ? Math.floor(totalWords / estCount) : 0;
+  const remainderWords = estCount > 0 ? (totalWords - avgWords * estCount) : 0;
 
-  const floorTuples = [];
-  const floorHashesForLineage = [];
+  const fnTime = parseTimeFromFilename(chatObj.file_name)?.dateObject || null;
+  const lmTime = chatObj.last_mes ? parseTavernDate(chatObj.last_mes) : null;
+  const earliestMs = fnTime
+    ? fnTime.getTime()
+    : (charCache?.et || (lmTime ? lmTime.getTime() : null));
+  const latestMs = lmTime ? lmTime.getTime() : earliestMs;
+
+  const userCount = Math.floor(estCount / 2);
+  const charCount = estCount - userCount;
+  const baseSeed = hash53(`FALLBACK|${fileId}|${sig}`);
+
+  const floorTuples = new Array(estCount);
+  for (let i = 0; i < estCount; i++) {
+    const isUserBit = (i % 2 === 1 && i <= userCount * 2) ? 1 : 0;
+    const k = hash53(`FB|${baseSeed}|${i}`);
+    const w = i === 0 ? (avgWords + remainderWords) : avgWords;
+    // 6 元组: [primaryKey, secondaryKey, words, isUserBit, dayKey(''), hhmm(-1)]
+    floorTuples[i] = [k, k, w, isUserBit, '', -1];
+  }
+
+  return {
+    isTransientFallback: transientFailure,
+    fileMeta: {
+      ver: CACHE_SCHEMA_VER,
+      sig,
+      w: totalWords,
+      c: estCount,
+      u: userCount,
+      a: charCount,
+      et: earliestMs,
+      lt: latestMs,
+      mainChat: chatObj?.chat_metadata?.main_chat ? stripExt(chatObj.chat_metadata.main_chat) : null,
+      headHash: '',
+      inv: 0,
+      fallback: 1,
+    },
+    floorTuples,
+  };
+}
+
+/**
+ * 解析单个聊天文件：
+ * - 提取第 0 行 chat_metadata.main_chat 真实父分支血缘
+ * - 自动识别批量导入/转换产生的同分钟扎堆合成时间戳（保留总互动条数，隔离假单日峰值）
+ * - 生成 v3 真实互动双键 6 元组: [primaryTurnKey, secondaryCopyKey, words, isUserBit, dayKey, hhmm]
+ */
+async function parseSingleChatFile(avatar, charName, chatObj, charCache, maybeYield, signal) {
+  const fileId = stripExt(chatObj.file_name);
+  const sig = computeFileSig(chatObj);
+  const expectedItems = parseChatItemsCount(chatObj.chat_items);
+  const fileBytes = parseFileSizeToBytes(chatObj.file_size);
+
+  const safeLimit = isMobileDevice() ? MAX_FULL_PARSE_BYTES_MOBILE : MAX_FULL_PARSE_BYTES_DESKTOP;
+  if (fileBytes > safeLimit) {
+    // 超出当前设备 WebView 安全内存阈值：直接走无损元数据保底（不标记 transientFailure，避免每次重复拉取爆内存）
+    return buildMetadataFallbackFileRecord(chatObj, charCache, false);
+  }
+
+  // 根据文件体积动态放宽超时时间（例如 53MB 大档给予 ~95s 充裕读取窗口）
+  const dynamicTimeoutMs = Math.max(
+    45000,
+    Math.min(120000, 30000 + Math.round((fileBytes / (1024 * 1024)) * 1250))
+  );
+
+  const messages = await fetchChatMessages(avatar, charName, fileId, signal, dynamicTimeoutMs);
+
+  let headerMainChat = chatObj?.chat_metadata?.main_chat ? stripExt(chatObj.chat_metadata.main_chat) : null;
+  let headerCreateMs = null;
+
+  const rawFloors = [];
+  const minuteFreq = new Map();
+  const dayFreq = new Map();
+  let timedFloorsCount = 0;
 
   for (let i = 0; i < messages.length; i++) {
     if ((i & 63) === 63) {
@@ -261,74 +372,168 @@ async function parseSingleChatFile(avatar, charName, chatObj, maybeYield, signal
     }
     const m = messages[i];
     if (!m || typeof m !== 'object') continue;
-    if (m.mes === undefined && m.is_user === undefined) continue;
+
+    // 捕获 .jsonl 第 0 行文件头中的 chat_metadata (main_chat / create_date)
+    if (m.mes === undefined && m.is_user === undefined) {
+      if (m.chat_metadata?.main_chat && !headerMainChat) {
+        headerMainChat = stripExt(m.chat_metadata.main_chat);
+      }
+      if (m.create_date && !headerCreateMs) {
+        const cd = parseTavernDate(m.create_date);
+        if (cd && cd.getTime() > MIN_VALID_TIMESTAMP) headerCreateMs = cd.getTime();
+      }
+      continue;
+    }
+
     if (m.is_system === true) continue;
 
     const rawText = typeof m.mes === 'string' ? m.mes : String(m.mes ?? '');
     const isUser = Boolean(m.is_user);
-    const { words, cleaned } = cleanAndCountMessage(rawText);
+    const rawHash = computeRawContentHash(isUser, rawText);
 
+    let swipe0Hash = rawHash;
+    if (!isUser && Array.isArray(m.swipes) && typeof m.swipes[0] === 'string' && m.swipes[0].length > 0) {
+      swipe0Hash = m.swipes[0] === rawText ? rawHash : computeRawContentHash(false, m.swipes[0]);
+    }
+
+    const { words } = cleanAndCountMessage(rawText);
     const dt = m.send_date ? parseTavernDate(m.send_date) : null;
-    const tsMs = dt ? dt.getTime() : 0;
-    const dayKey = dt ? toDayKey(dt) : '';
-    const hhmm = dt ? toHHMM(dt) : -1;
-    if (!dt) invalidDates++;
+    const tsMs = (dt && dt.getTime() > MIN_VALID_TIMESTAMP) ? dt.getTime() : 0;
+    const minuteBucket = tsMs > 0 ? Math.floor(tsMs / 60000) : 0;
+    const dayKey = tsMs > 0 ? toDayKey(dt) : '';
+    const hhmm = tsMs > 0 ? toHHMM(dt) : -1;
 
-    if (tsMs > 0) {
-      if (earliestMs === null || tsMs < earliestMs) earliestMs = tsMs;
-      if (latestMs === null || tsMs > latestMs) latestMs = tsMs;
+    if (minuteBucket > 0) {
+      timedFloorsCount++;
+      minuteFreq.set(minuteBucket, (minuteFreq.get(minuteBucket) || 0) + 1);
+      if (dayKey) {
+        dayFreq.set(dayKey, (dayFreq.get(dayKey) || 0) + 1);
+      }
     }
 
-    const fHash = computeMessageFloorHash(isUser, cleaned, tsMs, validCount);
-    if (floorHashesForLineage.length < 5) {
-      floorHashesForLineage.push(fHash);
+    rawFloors.push({
+      isUser,
+      rawHash,
+      swipe0Hash,
+      isShort: rawText.trim().length <= 8,
+      words,
+      tsMs,
+      minuteBucket,
+      dayKey,
+      hhmm,
+      isSyntheticTs: false,
+    });
+  }
+
+  // 防截断校验：若元数据明确标明是大存档（>=15楼），但返回有效消息不足元数据的 45%，说明后端读取异常截断，抛出以启用无损保底
+  if (expectedItems >= 15 && rawFloors.length < Math.floor(expectedItems * 0.45)) {
+    throw new Error(`Truncated chat payload (${rawFloors.length}/${expectedItems})`);
+  }
+
+  // 检测单日批量外部导入灌水日期（如单文件单日被导入工具灌入 >1500 楼，或 >=800 楼且 92%+ 挤在同一天的 <=20 个分钟桶内）
+  const syntheticDays = new Set();
+  for (const [dKey, dCount] of dayFreq.entries()) {
+    if (dCount > SYNTHETIC_SINGLE_DAY_DUMP_LIMIT) {
+      syntheticDays.add(dKey);
+    } else if (dCount >= 800 && timedFloorsCount > 0 && (dCount / timedFloorsCount) >= 0.92 && minuteFreq.size <= 20) {
+      syntheticDays.add(dKey);
+    }
+  }
+
+  let totalWords = 0;
+  let userCount = 0;
+  let charCount = 0;
+  let earliestMs = null;
+  let latestMs = null;
+  let invalidOrBatchDates = 0;
+
+  for (let i = 0; i < rawFloors.length; i++) {
+    const f = rawFloors[i];
+    const isBatchMinute = f.minuteBucket > 0 && (minuteFreq.get(f.minuteBucket) || 0) > SYNTHETIC_BATCH_PER_MINUTE_LIMIT;
+    const isBatchDay = Boolean(f.dayKey && syntheticDays.has(f.dayKey));
+
+    if (isBatchMinute || isBatchDay) {
+      f.isSyntheticTs = true;
     }
 
-    floorTuples.push([fHash, words, isUser ? 1 : 0, dayKey, hhmm]);
-    totalWords += words;
-    validCount++;
-    if (isUser) userCount++;
+    if (f.tsMs > 0) {
+      if (earliestMs === null || f.tsMs < earliestMs) earliestMs = f.tsMs;
+      if (latestMs === null || f.tsMs > latestMs) latestMs = f.tsMs;
+    }
+
+    if (!f.dayKey || f.isSyntheticTs) {
+      invalidOrBatchDates++;
+    }
+
+    totalWords += f.words;
+    if (f.isUser) userCount++;
     else charCount++;
   }
 
   if (earliestMs === null) {
     const fnTime = parseTimeFromFilename(chatObj.file_name);
     if (fnTime?.dateObject) earliestMs = fnTime.dateObject.getTime();
+    else if (headerCreateMs) earliestMs = headerCreateMs;
   }
 
-  const headHash = computeBranchLineageHash(floorHashesForLineage);
+  await maybeYield();
+  const dedupKeyPairs = buildFileTurnDedupKeys(rawFloors);
+
+  const floorTuples = new Array(rawFloors.length);
+  const lineageSample = [];
+
+  for (let i = 0; i < rawFloors.length; i++) {
+    const f = rawFloors[i];
+    const [k1, k2] = dedupKeyPairs[i];
+    if (lineageSample.length < 5) lineageSample.push(k1);
+
+    const effectiveDayKey = f.isSyntheticTs ? '' : f.dayKey;
+    const effectiveHHMM = f.isSyntheticTs ? -1 : f.hhmm;
+    floorTuples[i] = [k1, k2, f.words, f.isUser ? 1 : 0, effectiveDayKey, effectiveHHMM];
+  }
 
   return {
+    isTransientFallback: false,
     fileMeta: {
+      ver: CACHE_SCHEMA_VER,
       sig,
       w: totalWords,
-      c: validCount,
+      c: rawFloors.length,
       u: userCount,
       a: charCount,
       et: earliestMs,
       lt: latestMs,
-      headHash,
-      inv: invalidDates,
+      mainChat: headerMainChat,
+      headHash: computeBranchLineageHash(lineageSample),
+      inv: invalidOrBatchDates,
     },
     floorTuples,
   };
 }
 
 /**
- * 基于角色所有在世文件的 floorTuples 构建 4 种去重口径的紧凑汇总快照（写入同步层）
+ * 基于角色所有在世存档的 v3 floorTuples 构建唯一双口径汇总快照（raw: 不去重 / dedup: 真实互动去重）
+ * - 排序优先级：楼层最多的主存档最先计入（既保证单档最高楼层 100% 完整打底，又让日历点击优先跳转到最长主存档）
  */
-async function buildCharacterMultiModeSummary(liveChats, filesMetaMap, tuplesByFileId, filesSig, maybeYield) {
+async function buildCharacterSummary(liveChats, filesMetaMap, tuplesByFileId, filesSig, maybeYield) {
   const sortedChats = liveChats.slice().sort((a, b) => {
-    const ta = parseTimeFromFilename(a.file_name)?.dateObject?.getTime() ?? filesMetaMap[stripExt(a.file_name)]?.et ?? Number.MAX_SAFE_INTEGER;
-    const tb = parseTimeFromFilename(b.file_name)?.dateObject?.getTime() ?? filesMetaMap[stripExt(b.file_name)]?.et ?? Number.MAX_SAFE_INTEGER;
+    const idA = stripExt(a.file_name);
+    const idB = stripExt(b.file_name);
+    const lenA = (tuplesByFileId[idA]?.length) || parseChatItemsCount(a.chat_items);
+    const lenB = (tuplesByFileId[idB]?.length) || parseChatItemsCount(b.chat_items);
+    if (lenB !== lenA) return lenB - lenA;
+
+    const branchA = isExplicitBranchFileName(idA) ? 1 : 0;
+    const branchB = isExplicitBranchFileName(idB) ? 1 : 0;
+    if (branchA !== branchB) return branchA - branchB;
+
+    const ta = parseTimeFromFilename(a.file_name)?.dateObject?.getTime() ?? filesMetaMap[idA]?.et ?? Number.MAX_SAFE_INTEGER;
+    const tb = parseTimeFromFilename(b.file_name)?.dateObject?.getTime() ?? filesMetaMap[idB]?.et ?? Number.MAX_SAFE_INTEGER;
     return ta - tb || String(a.file_name).localeCompare(String(b.file_name));
   });
 
   const fileNames = sortedChats.map(c => stripExt(c.file_name));
   const fileIndexMap = new Map(fileNames.map((fn, idx) => [fn, idx]));
-
-  const longestBranchChats = filterDuplicateBranchChats(sortedChats, filesMetaMap);
-  const longestKeepSet = new Set(longestBranchChats.map(c => stripExt(c.file_name)));
 
   function createBucket() {
     return {
@@ -343,7 +548,7 @@ async function buildCharacterMultiModeSummary(liveChats, filesMetaMap, tuplesByF
   }
 
   function addTupleToBucket(bucket, tuple, fileIdx) {
-    const [, words, isUserBit, dayKey, hhmm] = tuple;
+    const [, , words, isUserBit, dayKey, hhmm] = tuple;
     bucket.c++;
     if (isUserBit) bucket.u++;
     else bucket.a++;
@@ -364,18 +569,17 @@ async function buildCharacterMultiModeSummary(liveChats, filesMetaMap, tuplesByF
       if (!dEntry[4].includes(fileIdx)) {
         dEntry[4].push(fileIdx);
       }
+    } else {
+      bucket.inv++;
     }
   }
 
   const rawB = createBucket();
-  const longestB = createBucket();
-  const mergeDedupB = createBucket();
-  const longestDedupB = createBucket();
-
-  const seenGlobalHashes = new Set();
-  const seenLongestHashes = new Set();
+  const dedupB = createBucket();
+  const seenKeys = new Set();
 
   let earliestMs = null;
+  let maxSingleFileFloors = 0;
 
   for (const chat of sortedChats) {
     const fileId = stripExt(chat.file_name);
@@ -383,74 +587,60 @@ async function buildCharacterMultiModeSummary(liveChats, filesMetaMap, tuplesByF
     const meta = filesMetaMap[fileId];
     const tuples = tuplesByFileId[fileId] || [];
     const fileBytes = parseFileSizeToBytes(chat.file_size);
-    const isKeptInLongest = longestKeepSet.has(fileId);
+
+    if (tuples.length > maxSingleFileFloors) {
+      maxSingleFileFloors = tuples.length;
+    }
 
     if (meta?.et && (!earliestMs || meta.et < earliestMs)) {
       earliestMs = meta.et;
     }
 
     rawB.bytes += fileBytes;
-    rawB.inv += (meta?.inv || 0);
-    if (isKeptInLongest) {
-      longestB.bytes += fileBytes;
-      longestB.inv += (meta?.inv || 0);
-      longestDedupB.inv += (meta?.inv || 0);
-    }
-    mergeDedupB.inv += (meta?.inv || 0);
-
-    let fileUniqueInMerge = 0;
-    let fileUniqueInLongest = 0;
+    let fileUniqueInDedup = 0;
 
     for (let i = 0; i < tuples.length; i++) {
       if ((i & 127) === 127) await maybeYield();
       const tup = tuples[i];
-      const fHash = tup[0];
+      const k1 = tup[0];
+      const k2 = tup[1];
 
-      // 1. Raw 不去重
+      // 1. Raw 不去重桶：原样累加全部存档
       addTupleToBucket(rawB, tup, fileIdx);
 
-      // 2. Longest 仅分支去重（保留最长主线）
-      if (isKeptInLongest) {
-        addTupleToBucket(longestB, tup, fileIdx);
-        if (!seenLongestHashes.has(fHash)) {
-          seenLongestHashes.add(fHash);
-          addTupleToBucket(longestDedupB, tup, fileIdx);
-          fileUniqueInLongest++;
-        }
-      }
-
-      // 3. MergeDedup 跨全分支合并楼层去重（保留所有分支独有剧情，公共前置只计 1 次）
-      if (!seenGlobalHashes.has(fHash)) {
-        seenGlobalHashes.add(fHash);
-        addTupleToBucket(mergeDedupB, tup, fileIdx);
-        fileUniqueInMerge++;
+      // 2. Dedup 真实互动去重桶：命中回合绑定键 k1（含同楼重 Roll）或精确副本键 k2 任一即视为已统计过的重复楼层
+      if (!seenKeys.has(k1) && !seenKeys.has(k2)) {
+        seenKeys.add(k1);
+        seenKeys.add(k2);
+        addTupleToBucket(dedupB, tup, fileIdx);
+        fileUniqueInDedup++;
       }
     }
 
     if (tuples.length > 0) {
-      mergeDedupB.bytes += Math.round(fileBytes * (fileUniqueInMerge / tuples.length));
-      if (isKeptInLongest) {
-        longestDedupB.bytes += Math.round(fileBytes * (fileUniqueInLongest / tuples.length));
-      }
+      dedupB.bytes += Math.round(fileBytes * (fileUniqueInDedup / tuples.length));
     } else {
-      mergeDedupB.bytes += fileBytes;
-      if (isKeptInLongest) longestDedupB.bytes += fileBytes;
+      dedupB.bytes += fileBytes;
     }
   }
 
+  // 数学硬性保底：去重后总楼层绝不可能低于单个最长存档自身的有效楼层数
+  if (dedupB.c < maxSingleFileFloors) {
+    dedupB.c = maxSingleFileFloors;
+  }
+
   return {
+    ver: CACHE_SCHEMA_VER,
     filesSig,
     et: earliestMs,
     fileNames,
     raw: rawB,
-    longest: longestB,
-    mergeDedup: mergeDedupB,
-    longestDedup: longestDedupB,
+    dedup: dedupB,
   };
 }
 
 /**
- * 增量深度扫描指定角色
+ * 增量深度扫描指定角色（全界面统一核心入口）
  */
 export async function scanCharacterIncremental(avatar, charName, liveChatsInput = null, options = {}) {
   const {
@@ -477,11 +667,10 @@ export async function scanCharacterIncremental(avatar, charName, liveChatsInput 
   const curStamp = charObj ? getCharActivityStamp(charObj) : '';
   const filesSig = computeCharacterFilesSetSig(liveChats);
 
-  // 空对话角色：直接标记 empty + checkedStamp，避免重复扫描
   if (liveChats.length === 0) {
     charCache.empty = true;
     charCache.summary = null;
-    charCache.lbSnap = { filesSig: 'empty', raw: null, dedup: null };
+    charCache.lbSnap = { ver: CACHE_SCHEMA_VER, filesSig: 'empty', fileCount: 0, maxSingle: 0, raw: null, dedup: null };
     if (curStamp) charCache.checkedStamp = curStamp;
     markStorageDirty(autoFlushStorage);
     return composeFinalCharacterResult(avatar, charName, null, liveChats, archivedChats, charCache, autoFlushStorage);
@@ -490,20 +679,20 @@ export async function scanCharacterIncremental(avatar, charName, liveChatsInput 
   charCache.empty = false;
   let summary = charCache.summary;
 
-  // 缓存完全命中：零请求秒返
-  if (!forceRescan && summary && summary.filesSig === filesSig) {
+  // v3 缓存完全命中：0 请求秒返
+  if (!forceRescan && isValidV3Summary(summary) && summary.filesSig === filesSig) {
     if (curStamp && charCache.checkedStamp !== curStamp) {
       charCache.checkedStamp = curStamp;
       markStorageDirty(autoFlushStorage);
     }
-    if (!charCache.lbSnap || charCache.lbSnap.filesSig !== filesSig) {
+    if (!isValidV3LbSnap(charCache.lbSnap) || charCache.lbSnap.filesSig !== filesSig) {
       charCache.lbSnap = buildLbSnapFromLiveChats(liveChats, charCache);
       markStorageDirty(autoFlushStorage);
     }
     return composeFinalCharacterResult(avatar, charName, summary, liveChats, archivedChats, charCache, autoFlushStorage);
   }
 
-  // 增量检查每个在世文件
+  // 逐文件增量检查与解析
   const localRecords = (!forceRescan ? (await getLocalFileRecords(avatar)) : null) || {};
   const nextLocalRecords = {};
   const nextFilesMeta = {};
@@ -520,24 +709,45 @@ export async function scanCharacterIncremental(avatar, charName, liveChatsInput 
     const cachedMeta = !forceRescan ? charCache.files?.[fileId] : null;
     const cachedLocal = !forceRescan ? localRecords[fileId] : null;
 
-    if (cachedMeta && cachedMeta.sig === sig && cachedLocal && cachedLocal.sig === sig && Array.isArray(cachedLocal.tuples)) {
+    const hitV3FileCache = Boolean(
+      cachedMeta &&
+      cachedMeta.ver === CACHE_SCHEMA_VER &&
+      cachedMeta.sig === sig &&
+      cachedLocal &&
+      cachedLocal.ver === CACHE_SCHEMA_VER &&
+      cachedLocal.sig === sig &&
+      Array.isArray(cachedLocal.tuples)
+    );
+
+    if (hitV3FileCache) {
       nextFilesMeta[fileId] = cachedMeta;
       tuplesByFileId[fileId] = cachedLocal.tuples;
       nextLocalRecords[fileId] = cachedLocal;
     } else {
       try {
-        const parsed = await parseSingleChatFile(avatar, charName, chat, maybeYield, signal);
+        const parsed = await parseSingleChatFile(avatar, charName, chat, charCache, maybeYield, signal);
         nextFilesMeta[fileId] = parsed.fileMeta;
         tuplesByFileId[fileId] = parsed.floorTuples;
-        nextLocalRecords[fileId] = { sig, tuples: parsed.floorTuples };
-        localDirty = true;
+        if (!parsed.isTransientFallback) {
+          nextLocalRecords[fileId] = {
+            ver: CACHE_SCHEMA_VER,
+            sig,
+            tuples: parsed.floorTuples,
+          };
+          localDirty = true;
+        }
       } catch (err) {
         if (err?.name === 'AbortError') throw err;
         failedFiles++;
-        if (cachedMeta && cachedLocal?.tuples) {
+        // 读取异常：若有旧版 v3 同文件记录则复用，否则立即生成无损元数据保底，绝不将该档计为 0 条！
+        if (cachedMeta?.ver === CACHE_SCHEMA_VER && Array.isArray(cachedLocal?.tuples) && cachedLocal.tuples.length > 0) {
           nextFilesMeta[fileId] = cachedMeta;
           tuplesByFileId[fileId] = cachedLocal.tuples;
           nextLocalRecords[fileId] = cachedLocal;
+        } else {
+          const fb = buildMetadataFallbackFileRecord(chat, charCache, true);
+          nextFilesMeta[fileId] = fb.fileMeta;
+          tuplesByFileId[fileId] = fb.floorTuples;
         }
       }
     }
@@ -553,7 +763,7 @@ export async function scanCharacterIncremental(avatar, charName, liveChatsInput 
   }
 
   const effectiveSig = failedFiles === 0 ? filesSig : `partial:${Date.now()}`;
-  summary = await buildCharacterMultiModeSummary(liveChats, nextFilesMeta, tuplesByFileId, effectiveSig, maybeYield);
+  summary = await buildCharacterSummary(liveChats, nextFilesMeta, tuplesByFileId, effectiveSig, maybeYield);
 
   charCache.files = nextFilesMeta;
   charCache.summary = summary;
@@ -578,28 +788,63 @@ export async function scanCharacterIncremental(avatar, charName, liveChatsInput 
 }
 
 /**
- * 结合当前去重设置与已删除聊天账本，组装单个角色的最终统计输出
+ * 统计已删除存档（仅在用户主动开启「统计已删除的聊天」时生效；开启去重时自动排除主线仍在世的旧检查点副本）
+ */
+function calcArchivedContribution(archivedChats, liveChats, charCache, dedupOn) {
+  if (!Array.isArray(archivedChats) || archivedChats.length === 0) {
+    return { msgs: 0, bytes: 0 };
+  }
+  if (!dedupOn) {
+    let msgs = 0;
+    let bytes = 0;
+    for (const ac of archivedChats) {
+      msgs += parseChatItemsCount(ac.chat_items);
+      bytes += parseFileSizeToBytes(ac.file_size);
+    }
+    return { msgs, bytes };
+  }
+
+  // 去重开启时：把在世存档与已删存档放在同一血缘树评估，若同一分支家族的在世主线已是更长代表，则不重复叠加已删的旧检查点
+  const combined = [...(liveChats || []), ...archivedChats];
+  const kept = filterDuplicateBranchChats(combined, charCache?.files);
+  let msgs = 0;
+  let bytes = 0;
+  for (const item of kept) {
+    if (!item.cas_archived) continue;
+    msgs += parseChatItemsCount(item.chat_items);
+    bytes += parseFileSizeToBytes(item.file_size);
+  }
+  return { msgs, bytes };
+}
+
+/**
+ * 组装单个角色的最终统计输出（主面板、卡片、详细统计、排行榜统一出口）
  */
 function composeFinalCharacterResult(avatar, charName, summary, liveChats, archivedChats, charCache, autoFlush) {
   const settings = getSettings();
+  const dedupOn = isDedupEnabled(settings);
   const modeBucket = pickModeFromSummary(summary, settings) || { c: 0, u: 0, a: 0, w: 0, bytes: 0, days: {} };
 
   let archivedMsgs = 0;
   let archivedBytes = 0;
   if (settings.showDeletedChats && archivedChats.length > 0) {
-    const keptArchived = (settings.dedupBranches || settings.dedupFloors)
-      ? filterDuplicateBranchChats(archivedChats, charCache?.files)
-      : archivedChats;
-    for (const ac of keptArchived) {
-      archivedMsgs += parseInt(ac.chat_items, 10) || 0;
-      archivedBytes += parseFileSizeToBytes(ac.file_size);
-    }
+    const arch = calcArchivedContribution(archivedChats, liveChats, charCache, dedupOn);
+    archivedMsgs = arch.msgs;
+    archivedBytes = arch.bytes;
   }
 
   const ratio = charCache?.wordRatio || 32.5;
   const archivedWords = Math.round((archivedBytes / 1024) * ratio);
 
-  const totalMessages = modeBucket.c + archivedMsgs;
+  // 单档最高楼层保底校验（兼容排行榜传入空 liveChats 时从 lbSnap.maxSingle 读取）
+  const maxSingle = (Array.isArray(liveChats) && liveChats.length > 0)
+    ? getMaxSingleLiveChatItems(liveChats)
+    : (charCache?.lbSnap?.maxSingle || 0);
+  const liveCount = (summary && maxSingle > 0 && modeBucket.c < maxSingle && modeBucket.c === 0)
+    ? maxSingle
+    : modeBucket.c;
+
+  const totalMessages = liveCount + archivedMsgs;
   const totalWords = modeBucket.w + archivedWords;
   const totalSizeBytes = modeBucket.bytes + archivedBytes;
 
@@ -617,7 +862,7 @@ function composeFinalCharacterResult(avatar, charName, summary, liveChats, archi
       formattedSize: '0 B',
       chatFilesCount: liveChats.length + archivedChats.length,
       advanced: null,
-      exactDedupApplied: Boolean(summary),
+      exactDedupApplied: isUsableSummary(summary),
       compactDays: {},
       fileNames: summary?.fileNames || [],
     };
@@ -642,14 +887,14 @@ function composeFinalCharacterResult(avatar, charName, summary, liveChats, archi
     formattedSize: formatBytes(totalSizeBytes),
     chatFilesCount: liveChats.length + archivedChats.length,
     advanced,
-    exactDedupApplied: Boolean(summary),
+    exactDedupApplied: isUsableSummary(summary),
     compactDays: modeBucket.days || {},
     fileNames: summary?.fileNames || [],
   };
 }
 
 /**
- * 主面板极速刷新（切换角色时自动调用，绝不阻塞 UI）
+ * 主面板刷新：直接走统一的 v3 增量去重扫描（缓存命中 0ms 秒返；未命中时间分片无感计算，保证主面板与查看更多/排行榜 100% 同数！）
  */
 export async function scanCurrentCharacterFast(options = {}) {
   const charInfo = getCurrentCharacterInfo();
@@ -657,7 +902,6 @@ export async function scanCurrentCharacterFast(options = {}) {
 
   const ctrl = startScopedAbortController('panel');
   const signal = options.signal || ctrl.signal;
-  const settings = getSettings();
 
   const rawChats = await fetchCharacterChatsList(charInfo.avatar, charInfo.index, signal);
   const allChats = applyChatArchiveSnapshot(charInfo.avatar, charInfo.name, rawChats, true);
@@ -671,36 +915,37 @@ export async function scanCurrentCharacterFast(options = {}) {
   if (liveChats.length === 0) {
     charCache.empty = true;
     charCache.summary = null;
-    charCache.lbSnap = { filesSig: 'empty', raw: null, dedup: null };
+    charCache.lbSnap = { ver: CACHE_SCHEMA_VER, filesSig: 'empty', fileCount: 0, maxSingle: 0, raw: null, dedup: null };
     if (curStamp) charCache.checkedStamp = curStamp;
     markStorageDirty(true);
-  } else {
-    charCache.empty = false;
-    charCache.lbSnap = buildLbSnapFromLiveChats(liveChats, charCache);
-    if (curStamp) charCache.checkedStamp = curStamp;
-    markStorageDirty(true);
-  }
-
-  if (allChats.length === 0) {
-    return {
-      avatar: charInfo.avatar,
-      name: charInfo.name,
-      messageCount: 0,
-      wordCount: 0,
-      firstTime: null,
-      days: 0,
-      totalSizeBytes: 0,
-      formattedSize: '0 B',
-      chatFilesCount: 0,
-      advanced: null,
-      exactDedupApplied: false,
-    };
+    if (archivedChats.length === 0) {
+      return {
+        avatar: charInfo.avatar,
+        name: charInfo.name,
+        messageCount: 0,
+        wordCount: 0,
+        firstTime: null,
+        days: 0,
+        totalSizeBytes: 0,
+        formattedSize: '0 B',
+        chatFilesCount: 0,
+        advanced: null,
+        exactDedupApplied: true,
+      };
+    }
+    return composeFinalCharacterResult(charInfo.avatar, charInfo.name, null, [], archivedChats, charCache, true);
   }
 
   const filesSig = computeCharacterFilesSetSig(liveChats);
 
-  // 1. 缓存完全命中：零成本直接返回精准去重结果
-  if (charCache.summary && charCache.summary.filesSig === filesSig) {
+  // 1. v3 缓存命中：0ms 直接返回
+  if (isValidV3Summary(charCache.summary) && charCache.summary.filesSig === filesSig) {
+    charCache.empty = false;
+    if (!isValidV3LbSnap(charCache.lbSnap) || charCache.lbSnap.filesSig !== filesSig) {
+      charCache.lbSnap = buildLbSnapFromLiveChats(liveChats, charCache);
+    }
+    if (curStamp) charCache.checkedStamp = curStamp;
+    markStorageDirty(true);
     return composeFinalCharacterResult(
       charInfo.avatar,
       charInfo.name,
@@ -712,122 +957,26 @@ export async function scanCurrentCharacterFast(options = {}) {
     );
   }
 
-  // 2. 若未命中缓存的文件数量很少，自动无缝增量更新
-  const changedFiles = liveChats.filter(c => {
-    const id = stripExt(c.file_name);
-    return charCache.files?.[id]?.sig !== computeFileSig(c);
+  // 2. 直接执行统一增量去重构建（内置超大文件内存阈值保底与 12ms 时间切片，绝不卡界面，彻底消灭各面板数据不一致）
+  return await scanCharacterIncremental(charInfo.avatar, charInfo.name, rawChats, {
+    charIndex: charInfo.index,
+    signal,
+    autoFlushStorage: true,
   });
-  const changedBytes = changedFiles.reduce((acc, c) => acc + parseFileSizeToBytes(c.file_size), 0);
-
-  if ((settings.dedupFloors || settings.dedupBranches) && changedFiles.length <= 4 && changedBytes <= 4 * 1024 * 1024) {
-    try {
-      return await scanCharacterIncremental(charInfo.avatar, charInfo.name, rawChats, {
-        charIndex: charInfo.index,
-        signal,
-        autoFlushStorage: true,
-      });
-    } catch (err) {
-      if (err?.name === 'AbortError') throw err;
-    }
-  }
-
-  // 3. 大体量首次未扫描状态：使用纯元数据快速统计
-  const effectiveChats = (settings.dedupBranches || settings.dedupFloors)
-    ? filterDuplicateBranchChats(allChats, charCache.files)
-    : allChats;
-
-  let totalMsgs = 0;
-  let totalBytes = 0;
-  let earliestTime = charCache.et ? new Date(charCache.et) : null;
-  let hasInteraction = false;
-
-  for (const chat of effectiveChats) {
-    const n = parseInt(chat.chat_items, 10) || 0;
-    const b = parseFileSizeToBytes(chat.file_size);
-    totalMsgs += n;
-    totalBytes += b;
-    if (n > 1 || (n === 0 && b > 5 * 1024)) hasInteraction = true;
-
-    const fnTime = parseTimeFromFilename(chat.file_name);
-    if (fnTime?.dateObject && (!earliestTime || fnTime.dateObject < earliestTime)) {
-      earliestTime = fnTime.dateObject;
-    }
-  }
-
-  if (!hasInteraction) {
-    return {
-      avatar: charInfo.avatar,
-      name: charInfo.name,
-      messageCount: 0,
-      wordCount: 0,
-      firstTime: null,
-      days: 0,
-      totalSizeBytes: 0,
-      formattedSize: '0 B',
-      chatFilesCount: effectiveChats.length,
-      advanced: null,
-      exactDedupApplied: false,
-    };
-  }
-
-  if (!earliestTime && liveChats.length > 0) {
-    const smallest = liveChats
-      .slice()
-      .sort((a, b) => parseFileSizeToBytes(a.file_size) - parseFileSizeToBytes(b.file_size))[0];
-    if (smallest && parseFileSizeToBytes(smallest.file_size) <= 8 * 1024 * 1024) {
-      try {
-        const msgs = await fetchChatMessages(charInfo.avatar, charInfo.name, smallest.file_name, signal);
-        for (const m of msgs) {
-          const dt = m?.send_date ? parseTavernDate(m.send_date) : null;
-          if (dt && (!earliestTime || dt < earliestTime)) earliestTime = dt;
-        }
-        if (earliestTime) {
-          charCache.et = earliestTime.getTime();
-          charCache.lbSnap = buildLbSnapFromLiveChats(liveChats, charCache);
-          markStorageDirty(true);
-        }
-      } catch (err) {
-        if (err?.name === 'AbortError') throw err;
-      }
-    }
-  }
-
-  earliestTime = mergeArchiveFirstMet(charInfo.avatar, earliestTime, true);
-  const ratio = charCache.wordRatio || 32.5;
-  const estWords = Math.round((totalBytes / 1024) * ratio);
-  const days = earliestTime ? calcCompanionshipDays(earliestTime) : 0;
-
-  return {
-    avatar: charInfo.avatar,
-    name: charInfo.name,
-    messageCount: totalMsgs,
-    wordCount: estWords,
-    firstTime: earliestTime,
-    days,
-    totalSizeBytes: totalBytes,
-    formattedSize: formatBytes(totalBytes),
-    chatFilesCount: effectiveChats.length,
-    advanced: null,
-    exactDedupApplied: false,
-    needsDeepDedupHint: settings.dedupFloors,
-  };
 }
 
 // ============================================================================
-// 全局陪伴排行榜：0ms 缓存秒开 + 增量变更检测 + 实时去重切换
+// 全局陪伴排行榜：0ms 缓存秒开 + 多分支角色自动精准去重对齐 + 实时去重切换
 // ============================================================================
 
-/**
- * 从单个角色的缓存快照合成排行榜条目（支持 0ms 动态切换去重/不去重与已删除存档开关）
- */
 function buildSingleCharLeaderboardEntry(char, charCache, settings) {
   if (!char?.avatar || !charCache) return null;
 
-  const useDedup = Boolean(settings.dedupBranches || settings.dedupFloors);
+  const useDedup = isDedupEnabled(settings);
   const archivedChats = settings.showDeletedChats ? getArchivedChatsForAvatar(char.avatar) : [];
 
-  // 1. 优先使用精确多口径 summary（含分支去重 + 精确楼层去重）
-  if (charCache.summary) {
+  // 1. 优先使用 v3 真实互动去重 summary（与主面板、查看更多、陪伴日历 100% 同源）
+  if (isUsableSummary(charCache.summary)) {
     const res = composeFinalCharacterResult(
       char.avatar,
       char.name || charCache.name || '未知角色',
@@ -853,7 +1002,7 @@ function buildSingleCharLeaderboardEntry(char, charCache, settings) {
     return null;
   }
 
-  // 2. 次选轻量双口径元数据快照 lbSnap（支持分支去重）
+  // 2. 单存档或尚未建立 v3 summary 的角色：读取带最高单档下界保护的 lbSnap
   const lbSnap = charCache.lbSnap;
   const modeSnap = lbSnap
     ? (useDedup ? (lbSnap.dedup || lbSnap.raw) : lbSnap.raw)
@@ -864,16 +1013,10 @@ function buildSingleCharLeaderboardEntry(char, charCache, settings) {
   let active = Boolean(modeSnap?.active);
 
   if (archivedChats.length > 0) {
-    const keptArch = useDedup
-      ? filterDuplicateBranchChats(archivedChats, charCache.files)
-      : archivedChats;
-    for (const ac of keptArch) {
-      const n = parseInt(ac.chat_items, 10) || 0;
-      const b = parseFileSizeToBytes(ac.file_size);
-      msgs += n;
-      bytes += b;
-      if (n > 1) active = true;
-    }
+    const arch = calcArchivedContribution(archivedChats, [], charCache, useDedup);
+    msgs += arch.msgs;
+    bytes += arch.bytes;
+    if (arch.msgs > 1) active = true;
   }
 
   if (!active && msgs <= 1) return null;
@@ -892,25 +1035,23 @@ function buildSingleCharLeaderboardEntry(char, charCache, settings) {
     sizeRaw: bytes,
     formattedSize: formatBytes(bytes),
     firstTimeRaw: earliest,
-    exactDedup: false,
+    exactDedup: Boolean(lbSnap && lbSnap.fileCount <= 1),
   };
 }
 
-/**
- * 追加角色卡已被删除但账本仍有记录的角色（当开启统计已删除聊天时）
- */
 function appendDeletedCharactersToLeaderboard(statsList, liveAvatarSet, settings) {
   if (!settings.showDeletedChats) return;
-  const useDedup = Boolean(settings.dedupBranches || settings.dedupFloors);
+  const useDedup = isDedupEnabled(settings);
 
   for (const [avatar, rec] of Object.entries(getArchive().chars || {})) {
     if (liveAvatarSet.has(avatar) || !rec?.chats) continue;
     const fakeChats = [];
     for (const [id, e] of Object.entries(rec.chats)) {
-      if ((parseInt(e.n, 10) || 0) <= 1) continue;
+      const n = parseChatItemsCount(e.n);
+      if (n <= 1) continue;
       fakeChats.push({
         file_name: `${id}.jsonl`,
-        chat_items: e.n,
+        chat_items: n,
         file_size: e.fs,
         last_mes: e.lm,
         chat_metadata: { main_chat: e.mc || undefined, integrity: e.itg || undefined },
@@ -922,7 +1063,7 @@ function appendDeletedCharactersToLeaderboard(statsList, liveAvatarSet, settings
     let totalBytes = 0;
     let earliest = null;
     for (const c of kept) {
-      totalMessages += parseInt(c.chat_items, 10) || 0;
+      totalMessages += parseChatItemsCount(c.chat_items);
       totalBytes += parseFileSizeToBytes(c.file_size);
       const t = parseTimeFromFilename(c.file_name);
       if (t?.dateObject && (!earliest || t.dateObject < earliest)) earliest = t.dateObject;
@@ -947,7 +1088,8 @@ function appendDeletedCharactersToLeaderboard(statsList, liveAvatarSet, settings
 }
 
 /**
- * 查询当前全局排行榜的缓存完备度
+ * 查询当前全局排行榜的 v3 缓存完备度
+ * - 若某角色存在 >=2 个存档但尚未建立 v3 summary（或 summary 为旧版 v1/v2），自动标记为 staleOrPending 触发后台精准校准！
  */
 export function getLeaderboardCacheStatus() {
   const chars = getAllCharacters().filter(c => c && c.avatar);
@@ -958,8 +1100,12 @@ export function getLeaderboardCacheStatus() {
 
   for (const char of chars) {
     const cEntry = cacheChars[char.avatar];
-    const hasSnap = Boolean(cEntry && (cEntry.empty || cEntry.summary || cEntry.lbSnap));
-    if (hasSnap) {
+    const hasV3Empty = Boolean(cEntry?.empty);
+    const hasV3Summary = isValidV3Summary(cEntry?.summary);
+    const hasV3SingleSnap = Boolean(isValidV3LbSnap(cEntry?.lbSnap) && (cEntry.lbSnap.fileCount || 0) <= 1);
+    const hasReadyV3 = hasV3Empty || hasV3Summary || hasV3SingleSnap;
+
+    if (hasReadyV3) {
       cachedChars++;
       const curStamp = getCharActivityStamp(char);
       if (char.avatar === curAvatar || cEntry.checkedStamp !== curStamp) {
@@ -975,13 +1121,13 @@ export function getLeaderboardCacheStatus() {
     cachedChars,
     pendingChars: Math.max(0, chars.length - cachedChars),
     staleOrPending,
-    isFullyCached: chars.length > 0 && cachedChars >= chars.length,
+    isFullyCached: chars.length > 0 && cachedChars >= chars.length && staleOrPending === 0,
     hasAnyCache: cachedChars > 0,
   };
 }
 
 /**
- * 0 网络请求、0ms 立即从内存/同步缓存构建完整排行榜（供弹窗秒开 & 去重开关实时重排）
+ * 0 网络请求、0ms 立即从缓存构建完整排行榜
  */
 export function getCachedLeaderboardInstant() {
   const settings = getSettings();
@@ -1005,8 +1151,9 @@ export function getCachedLeaderboardInstant() {
 
 /**
  * 全局陪伴排行榜增量/全量扫描：
- * - forceRefresh = false（默认）：已缓存且 checkedStamp 未变动的角色 0 请求直接跳过，仅请求新增或刚聊过的角色！
- * - forceRefresh = true（手动点刷新按钮）：并发重新校验所有角色元数据并更新缓存
+ * - 阶段 1：6 路并发快速校验全部角色存档列表；0 存档或单存档角色无需拉正文即可 100% 精确完成！
+ * - 阶段 2：对拥有 >=2 份存档（存在分支/重Roll可能）且尚未建立 v3 summary 的角色自动完成真实互动去重校准，
+ *   彻底确保排行榜、主面板、查看更多、陪伴日历四个界面的数字 100% 完全一致！
  */
 export async function scanGlobalLeaderboard(optionsOrOnProgress = null) {
   const opts = typeof optionsOrOnProgress === 'function'
@@ -1016,7 +1163,6 @@ export async function scanGlobalLeaderboard(optionsOrOnProgress = null) {
 
   const ctrl = startScopedAbortController('leaderboard');
   const signal = ctrl.signal;
-  const settings = getSettings();
   const chars = getAllCharacters();
   const curAvatar = getCurrentCharacterInfo()?.avatar || '';
   const maybeYield = createTimeSlicer(12);
@@ -1024,14 +1170,14 @@ export async function scanGlobalLeaderboard(optionsOrOnProgress = null) {
   if (!chars.length) return [];
 
   const totalChars = chars.length;
-  let completed = 0;
-  let networkFetched = 0;
+  let phase1Done = 0;
+  let dirtyCount = 0;
+  const multiFileJobs = [];
 
-  // 轻量元数据接口提升至安全高并发（移动端 4，桌面/Tauri 6），首次 570 角色提速 3 倍以上
   const CONCURRENCY = isMobileDevice() ? 4 : 6;
   let nextIdx = 0;
 
-  async function worker() {
+  async function phase1Worker() {
     while (nextIdx < chars.length) {
       if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
       const idx = nextIdx++;
@@ -1040,17 +1186,21 @@ export async function scanGlobalLeaderboard(optionsOrOnProgress = null) {
       if (char && char.avatar) {
         const charCache = getCharSyncCache(char.avatar, char.name);
         const curStamp = getCharActivityStamp(char);
-        const hasCachedData = Boolean(charCache.empty || charCache.summary || charCache.lbSnap);
+
+        const hasCompleteV3 =
+          Boolean(charCache.empty) ||
+          isValidV3Summary(charCache.summary) ||
+          Boolean(isValidV3LbSnap(charCache.lbSnap) && (charCache.lbSnap.fileCount || 0) <= 1);
+
         const canSkipNetwork =
           !forceRefresh &&
-          hasCachedData &&
+          hasCompleteV3 &&
           char.avatar !== curAvatar &&
           Boolean(charCache.checkedStamp) &&
           charCache.checkedStamp === curStamp;
 
         if (!canSkipNetwork) {
           try {
-            networkFetched++;
             const rawChats = await fetchCharacterChatsList(char.avatar, idx, signal);
             const allChats = applyChatArchiveSnapshot(char.avatar, char.name, rawChats, false);
             const liveChats = allChats.filter(c => !c.cas_archived);
@@ -1058,25 +1208,42 @@ export async function scanGlobalLeaderboard(optionsOrOnProgress = null) {
             if (liveChats.length === 0) {
               charCache.empty = true;
               charCache.summary = null;
-              charCache.lbSnap = { filesSig: 'empty', raw: null, dedup: null };
+              charCache.lbSnap = { ver: CACHE_SCHEMA_VER, filesSig: 'empty', fileCount: 0, maxSingle: 0, raw: null, dedup: null };
+              charCache.checkedStamp = curStamp;
+              dirtyCount++;
+              markStorageDirty(false);
             } else {
               charCache.empty = false;
               charCache.lbSnap = buildLbSnapFromLiveChats(liveChats, charCache);
               if (charCache.lbSnap.raw?.et && (!charCache.et || charCache.lbSnap.raw.et < charCache.et)) {
                 charCache.et = charCache.lbSnap.raw.et;
               }
+              const filesSig = charCache.lbSnap.filesSig;
+
+              if (liveChats.length >= 2 && (!isValidV3Summary(charCache.summary) || charCache.summary.filesSig !== filesSig)) {
+                // 该角色存在多个存档分支，排队进入阶段 2 做精确真实互动去重
+                multiFileJobs.push({ char, idx, rawChats, curStamp });
+              } else {
+                // 单存档角色无跨档重复，直接锁定 checkedStamp，下次 0 请求秒开
+                charCache.checkedStamp = curStamp;
+              }
+              dirtyCount++;
+              markStorageDirty(false);
             }
-            charCache.checkedStamp = curStamp;
-            markStorageDirty(false);
           } catch (err) {
             if (err?.name === 'AbortError') throw err;
           }
         }
       }
 
-      completed++;
+      phase1Done++;
       if (typeof onProgress === 'function') {
-        onProgress(completed, totalChars, networkFetched);
+        if (multiFileJobs.length > 0) {
+          const scaledDone = Math.round(phase1Done * 0.6);
+          onProgress(scaledDone, totalChars, dirtyCount);
+        } else {
+          onProgress(phase1Done, totalChars, dirtyCount);
+        }
       }
       await maybeYield();
     }
@@ -1084,15 +1251,51 @@ export async function scanGlobalLeaderboard(optionsOrOnProgress = null) {
 
   try {
     await Promise.all(
-      Array.from({ length: Math.min(CONCURRENCY, chars.length) }, () => worker())
+      Array.from({ length: Math.min(CONCURRENCY, chars.length) }, () => phase1Worker())
     );
 
-    if (networkFetched > 0) {
+    if (multiFileJobs.length > 0) {
+      multiFileJobs.sort((a, b) => a.idx - b.idx);
+      const baseProgress = Math.round(totalChars * 0.6);
+      const remainSpan = Math.max(1, totalChars - baseProgress);
+
+      for (let j = 0; j < multiFileJobs.length; j++) {
+        if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+        const job = multiFileJobs[j];
+        try {
+          const res = await scanCharacterIncremental(job.char.avatar, job.char.name, job.rawChats, {
+            charIndex: job.idx,
+            signal,
+            forceRescan: false,
+            autoFlushStorage: false,
+          });
+          const charCache = getCharSyncCache(job.char.avatar, job.char.name);
+          if (!res?.deepScanPartial && job.curStamp) {
+            charCache.checkedStamp = job.curStamp;
+          }
+          dirtyCount++;
+          markStorageDirty(false);
+        } catch (err) {
+          if (err?.name === 'AbortError') throw err;
+        }
+
+        if ((j & 3) === 3) {
+          flushStorageSave();
+        }
+        if (typeof onProgress === 'function') {
+          const curVirtual = Math.min(totalChars, baseProgress + Math.round(((j + 1) / multiFileJobs.length) * remainSpan));
+          onProgress(curVirtual, totalChars, dirtyCount);
+        }
+        await maybeYield();
+      }
+    }
+
+    if (dirtyCount > 0) {
       flushStorageSave();
     }
     return getCachedLeaderboardInstant();
   } catch (err) {
-    if (networkFetched > 0) {
+    if (dirtyCount > 0) {
       flushStorageSave();
     }
     throw err;
@@ -1107,10 +1310,6 @@ export async function scanGlobalLeaderboard(optionsOrOnProgress = null) {
 // 陪伴日历：全角色索引概览 + 并发筛查 + 实时流式增量上屏
 // ============================================================================
 
-/**
- * 从当前同步缓存中立即构建陪伴日历视图所需的数据字典（0 网络请求，毫秒级秒开）
- * 同时始终返回全库所有有聊天记录的角色选项列表 charOptions（不受 filterAvatar 影响，切换角色永不丢失其他角色）
- */
 export function buildCalendarDaysFromCache(filterAvatar = '') {
   const settings = getSettings();
   const cacheChars = getSyncCache().chars || {};
@@ -1122,12 +1321,11 @@ export function buildCalendarDaysFromCache(filterAvatar = '') {
     existingCharMap.set(c.avatar, c.name || c.avatar.replace(/\.png$/i, ''));
   }
 
-  // 统计全库索引完备度（包含已确认为 0 存档的 empty 角色，使 570/570 进度准确闭合）
   let indexedChars = 0;
   let staleChars = 0;
   for (const c of allLiveChars) {
     const cEntry = cacheChars[c.avatar];
-    if (cEntry && (cEntry.summary || cEntry.empty)) {
+    if (cEntry && (isValidV3Summary(cEntry.summary) || cEntry.empty)) {
       indexedChars++;
       if (c.avatar === curAvatar || cEntry.checkedStamp !== getCharActivityStamp(c)) {
         staleChars++;
@@ -1145,7 +1343,7 @@ export function buildCalendarDaysFromCache(filterAvatar = '') {
   for (const [avatar, cEntry] of Object.entries(cacheChars)) {
     if (!existingCharMap.has(avatar) && !settings.showDeletedChats) continue;
     const summary = cEntry?.summary;
-    if (!summary) continue;
+    if (!isUsableSummary(summary)) continue;
 
     const modeBucket = pickModeFromSummary(summary, settings);
     if (!modeBucket || !modeBucket.days) continue;
@@ -1153,7 +1351,7 @@ export function buildCalendarDaysFromCache(filterAvatar = '') {
     const charName = existingCharMap.get(avatar) || cEntry.name || avatar.replace(/\.png$/i, '');
     const fileNames = summary.fileNames || [];
 
-    let charTotalFloors = 0;
+    let charCalendarFloors = 0;
     let charActiveDays = 0;
 
     for (const [dayKey, arr] of Object.entries(modeBucket.days)) {
@@ -1163,7 +1361,7 @@ export function buildCalendarDaysFromCache(filterAvatar = '') {
       const sum = u + a;
       if (sum <= 0) continue;
 
-      charTotalFloors += sum;
+      charCalendarFloors += sum;
       charActiveDays++;
 
       if (!filterAvatar || avatar === filterAvatar) {
@@ -1185,12 +1383,13 @@ export function buildCalendarDaysFromCache(filterAvatar = '') {
       invalidDates += (modeBucket.inv || 0);
     }
 
-    if (charTotalFloors > 0) {
+    const displayTotalFloors = Math.max(modeBucket.c || 0, charCalendarFloors);
+    if (displayTotalFloors > 1 || charActiveDays > 0) {
       activeChars++;
       charOptionMap.set(avatar, {
         avatar,
         name: charName,
-        floors: charTotalFloors,
+        floors: displayTotalFloors,
         daysCount: charActiveDays,
       });
     }
@@ -1213,11 +1412,6 @@ export function buildCalendarDaysFromCache(filterAvatar = '') {
   };
 }
 
-/**
- * 陪伴日历全角色（或单角色）增量扫描与断点续扫引擎：
- * - 阶段 1 (0~18%)：6 路并发快速筛查角色活跃戳与存档列表，空角色直接标记 empty 永久跳过，已命中角色 0 请求跳过
- * - 阶段 2 (18~100%)：仅对真正存在未索引聊天文件的角色执行增量解析，每完成 2~3 位角色实时触发 onBatchUpdated 流式刷新日历画面！
- */
 export async function scanAllForCalendar(options = {}) {
   const {
     filterAvatar = '',
@@ -1253,7 +1447,6 @@ export async function scanAllForCalendar(options = {}) {
   let nextIdx = 0;
 
   try {
-    // 阶段 1：并发快速筛查活跃戳与存档列表
     async function phase1Worker() {
       while (nextIdx < targetEntries.length) {
         if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -1266,7 +1459,7 @@ export async function scanAllForCalendar(options = {}) {
           char.avatar !== curAvatar &&
           Boolean(charCache.checkedStamp) &&
           charCache.checkedStamp === curStamp &&
-          Boolean(charCache.summary || charCache.empty);
+          Boolean(isValidV3Summary(charCache.summary) || charCache.empty);
 
         if (!canFastSkip) {
           try {
@@ -1276,7 +1469,7 @@ export async function scanAllForCalendar(options = {}) {
             if (list.length === 0) {
               charCache.empty = true;
               charCache.summary = null;
-              charCache.lbSnap = { filesSig: 'empty', raw: null, dedup: null };
+              charCache.lbSnap = { ver: CACHE_SCHEMA_VER, filesSig: 'empty', fileCount: 0, maxSingle: 0, raw: null, dedup: null };
               charCache.checkedStamp = curStamp;
               markStorageDirty(false);
               phase1Dirty = true;
@@ -1285,7 +1478,7 @@ export async function scanAllForCalendar(options = {}) {
               charCache.lbSnap = buildLbSnapFromLiveChats(list, charCache);
               const filesSig = charCache.lbSnap.filesSig;
 
-              if (!forceRescan && charCache.summary && charCache.summary.filesSig === filesSig) {
+              if (!forceRescan && isValidV3Summary(charCache.summary) && charCache.summary.filesSig === filesSig) {
                 charCache.checkedStamp = curStamp;
                 markStorageDirty(false);
                 phase1Dirty = true;
@@ -1313,7 +1506,6 @@ export async function scanAllForCalendar(options = {}) {
       Array.from({ length: Math.min(CONCURRENCY, targetEntries.length) }, () => phase1Worker())
     );
 
-    // 按角色索引保持稳定顺序
     jobs.sort((a, b) => a.charIdx - b.charIdx);
 
     if (phase1Dirty) {
@@ -1323,7 +1515,6 @@ export async function scanAllForCalendar(options = {}) {
       }
     }
 
-    // 所有角色全部命中缓存或为空，0 文件需要重读
     if (jobs.length === 0) {
       flushStorageSave();
       if (typeof onProgress === 'function') {
@@ -1332,7 +1523,6 @@ export async function scanAllForCalendar(options = {}) {
       return { skippedFiles, readFiles: 0, errors, aborted: false };
     }
 
-    // 阶段 2：仅对真正存在未索引存档的角色逐一增量解析，并实时流式刷新日历画面
     const totalJobFiles = jobs.reduce((sum, j) => sum + j.list.length, 0);
     let processedJobFiles = 0;
     let checkpointCounter = 0;
@@ -1347,7 +1537,7 @@ export async function scanAllForCalendar(options = {}) {
           signal,
           forceRescan,
           autoFlushStorage: false,
-          onFileProgress: (curInChar, totalInChar) => {
+          onFileProgress: (curInChar) => {
             const globalDone = processedJobFiles + curInChar;
             const pct = Math.min(99, Math.round(18 + (globalDone / Math.max(1, totalJobFiles)) * 82));
             if (typeof onProgress === 'function') {
@@ -1371,7 +1561,6 @@ export async function scanAllForCalendar(options = {}) {
       processedJobFiles += list.length;
       checkpointCounter++;
 
-      // 第 1 位有记录角色扫完立即上屏，随后每 3 位角色实时流式上屏并落盘检查点
       if (jIdx === 0 || checkpointCounter >= 3) {
         checkpointCounter = 0;
         flushStorageSave();

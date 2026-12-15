@@ -224,33 +224,11 @@
 
         <div class="cas-setting-row">
           <div class="cas-setting-text">
-            <label class="cas-setting-name" for="cas-dedup-branches">去除重复分支 / 检查点</label>
-            <div class="cas-setting-desc">自动识别检查点（Checkpoint）、分支聊天与改名备份档，避免同一段前置剧情翻倍计入。</div>
+            <label class="cas-setting-name" for="cas-dedup-enabled">开启去重统计</label>
+            <div class="cas-setting-desc">仅统计真实互动：开分支、检查点复制出的重复楼层与同一楼多次重Roll的回复均只计 1 次，不同支线真正新聊的剧情完整保留。</div>
           </div>
           <label class="cas-switch">
-            <input type="checkbox" id="cas-dedup-branches">
-            <span class="cas-switch-slider"></span>
-          </label>
-        </div>
-
-        <div class="cas-setting-row" id="cas-branch-strategy-row">
-          <div class="cas-setting-text">
-            <label class="cas-setting-name" for="cas-branch-strategy">分支统计策略</label>
-            <div class="cas-setting-desc">「合并独有剧情」会保留各平行分支新聊的内容并只计一次公共前置楼层；「仅保留最长主线」只计楼层最高的一份分支。</div>
-          </div>
-          <select id="cas-branch-strategy" class="cas-setting-select">
-            <option value="merge">合并独有剧情</option>
-            <option value="longest">仅最长主线</option>
-          </select>
-        </div>
-
-        <div class="cas-setting-row">
-          <div class="cas-setting-text">
-            <label class="cas-setting-name" for="cas-dedup-floors">去除重复楼层</label>
-            <div class="cas-setting-desc">对跨分支复制楼层、重Roll残留或误触重复发送的相同楼层按内容指纹去重（短回复带分钟级时间桶保护）。</div>
-          </div>
-          <label class="cas-switch">
-            <input type="checkbox" id="cas-dedup-floors">
+            <input type="checkbox" id="cas-dedup-enabled">
             <span class="cas-switch-slider"></span>
           </label>
         </div>

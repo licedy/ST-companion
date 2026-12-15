@@ -20,6 +20,7 @@ import {
   getSettings,
   isDedupEnabled,
   updateSettings,
+  ensureLocalCacheMirrorHydrated,
 } from './storage.js';
 import {
   buildCalendarDaysFromCache,
@@ -886,7 +887,7 @@ function renderFooterStatus() {
 /**
  * 执行增量日历扫描（支持实时进度显示、流式上屏与随时停止保留断点）
  */
-async function runCalendarIncrementalScan(autoLocateAfter = false, showBarImmediately = true) {
+async function runCalendarIncrementalScan(autoLocateAfter = false, showBarImmediately = true, onlyDirtyOrCur = false) {
   if (!dialogEl || isScanActive('calendar')) return;
 
   const progressWrap = dialogEl.querySelector('#cas-cal-progress-wrap');
@@ -899,15 +900,19 @@ async function runCalendarIncrementalScan(autoLocateAfter = false, showBarImmedi
     progressBar.style.width = '2%';
     progressText.textContent = '正在快速筛查全库角色存档...';
   }
-  refreshBtn.disabled = true;
+  if (showBarImmediately) {
+    refreshBtn.disabled = true;
+  }
 
   try {
     const res = await scanAllForCalendar({
-      filterAvatar: '', // 始终补齐整库未索引角色，确保切换任意角色或全部角色均完整展示
+      filterAvatar: '',
       forceRescan: false,
-      onProgress: (pct, text) => {
+      onlyDirtyOrCur,
+      onProgress: (pct, text, hasHeavyWork = false) => {
         if (!dialogEl) return;
-        if (showBarImmediately || pct < 100) {
+        // 仅在首次建库、手动点击刷新、或确实检测到多位角色新增大量存档时显示进度条；日常打开 0 闪烁静默同步
+        if (showBarImmediately || (hasHeavyWork && pct < 100)) {
           progressWrap.style.display = '';
         }
         progressBar.style.width = `${pct}%`;
@@ -1191,6 +1196,7 @@ export async function openCompanionCalendar(options = {}) {
     }
   }
 
+  await ensureLocalCacheMirrorHydrated();
   calState.lastStatusText = '';
   reloadCalendarFromSyncCache(true);
   renderCalendarUI();
@@ -1200,13 +1206,13 @@ export async function openCompanionCalendar(options = {}) {
   }
   attachVisualViewportSync(dlg);
 
-  // 关键修复：只要库内还有尚未建立索引的角色（即使当前角色 1/570 已扫过），自动流式补齐其余全部角色！
-  // 若全库已索引完毕（pendingChars === 0）且仅有 1~2 位活跃角色需校验新消息，则后台静默快速同步不闪进度条
+  // 首次或升级后若有未建库角色（pendingChars > 0），显示进度条一次性建完；
+  // 建库完成后（pendingChars === 0），每次打开 0ms 秒出，后台仅静默核对当前正在聊的角色与实际有新变动的角色，绝不再重扫全库！
   if (calState.totalChars > 0 && !isScanActive('calendar')) {
     if (calState.pendingChars > 0) {
-      runCalendarIncrementalScan(calState.activeChars <= 1, true);
-    } else if (calState.staleChars > 0) {
-      runCalendarIncrementalScan(false, false);
+      runCalendarIncrementalScan(calState.activeChars <= 1, true, false);
+    } else {
+      runCalendarIncrementalScan(false, false, true);
     }
   }
 }

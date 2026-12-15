@@ -404,6 +404,9 @@ export async function fetchChatMessages(avatar, charName, fileName, signal = nul
     }
     if (Array.isArray(chatData.chat)) return chatData.chat;
     if (Array.isArray(chatData.messages)) return chatData.messages;
+    const keys = Object.keys(chatData);
+    // SillyTavern 后端在遇到 0 字节空白新建存档时会返回空对象 {}，应正常视为空数组而非抛错
+    if (keys.length === 0) return [];
     const vals = Object.values(chatData).filter(
       item => item && typeof item === 'object' && (item.mes !== undefined || item.is_user !== undefined || item.chat_metadata !== undefined)
     );
@@ -653,7 +656,62 @@ export async function setLocalFileRecords(avatarKey, data) {
   });
 }
 
+const SYNC_MIRROR_KEY = '__cas_sync_cache_mirror__';
+
+export async function getLocalSyncCacheMirror() {
+  try {
+    const ttStore = window.__TAURITAVERN__?.api?.extension?.store;
+    if (ttStore && typeof ttStore.getJson === 'function') {
+      const val = await ttStore.getJson('companion_assistant_hashes', SYNC_MIRROR_KEY);
+      if (val && typeof val === 'object') return val;
+    }
+  } catch { /* fallback to IDB */ }
+
+  const db = await openLocalHashDB();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const req = tx.objectStore(IDB_STORE).get(SYNC_MIRROR_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function setLocalSyncCacheMirror(charsMap) {
+  if (!charsMap || typeof charsMap !== 'object') return;
+  try {
+    const ttStore = window.__TAURITAVERN__?.api?.extension?.store;
+    if (ttStore && typeof ttStore.setJson === 'function') {
+      await ttStore.setJson('companion_assistant_hashes', SYNC_MIRROR_KEY, charsMap);
+    }
+  } catch { /* fallback to IDB */ }
+
+  const db = await openLocalHashDB();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(charsMap, SYNC_MIRROR_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
 export async function clearAllLocalFileRecords() {
+  try {
+    const ttStore = window.__TAURITAVERN__?.api?.extension?.store;
+    if (ttStore && typeof ttStore.setJson === 'function') {
+      await ttStore.setJson('companion_assistant_hashes', SYNC_MIRROR_KEY, {});
+    }
+  } catch { /* ignore */ }
+
   try {
     const db = await openLocalHashDB();
     if (db) {

@@ -15,12 +15,15 @@ import {
   triggerSaveSettings,
   characterExists,
   getCurrentCharacterInfo,
+  getLocalSyncCacheMirror,
+  setLocalSyncCacheMirror,
   clearAllLocalFileRecords,
 } from './tauri-bridge.js';
 import { inferParentChatId, parseChatItemsCount } from './dedup.js';
 
 let storageDirty = false;
 let batchSaveTimer = null;
+let mirrorHydratePromise = null;
 
 /**
  * 确保并获取 extension_settings.companion_assistant 结构树
@@ -144,13 +147,59 @@ export function markStorageDirty(autoFlush = false) {
 }
 
 /**
- * 将累积的内存变更一次性提交给酒馆持久化
+ * 将累积的内存变更一次性提交给酒馆持久化，并同步写入本地 IndexedDB 秒级镜像（防止关窗/刷新早于酒馆防抖写盘导致丢进度）
  */
 export function flushStorageSave() {
   clearTimeout(batchSaveTimer);
   if (!storageDirty) return;
   storageDirty = false;
   triggerSaveSettings();
+  try {
+    const charsMap = getPluginStore().cache?.chars;
+    if (charsMap && typeof charsMap === 'object') {
+      setLocalSyncCacheMirror(charsMap).catch(() => {});
+    }
+  } catch { /* ignore */ }
+}
+
+/**
+ * 从本地 IndexedDB 秒存镜像补齐尚未落入 settings.json 的最新扫描进度（幂等，仅在启动/首次扫描前执行一次）
+ */
+export function ensureLocalCacheMirrorHydrated() {
+  if (mirrorHydratePromise) return mirrorHydratePromise;
+  mirrorHydratePromise = (async () => {
+    try {
+      const mirrorChars = await getLocalSyncCacheMirror();
+      if (!mirrorChars || typeof mirrorChars !== 'object') return;
+      const store = getPluginStore();
+      const targetChars = store.cache.chars;
+      let restored = 0;
+
+      for (const [avatar, mEntry] of Object.entries(mirrorChars)) {
+        if (!avatar || !mEntry || typeof mEntry !== 'object') continue;
+        const mHasValid =
+          mEntry.summary?.ver === CACHE_SCHEMA_VER ||
+          mEntry.lbSnap?.ver === CACHE_SCHEMA_VER ||
+          (mEntry.empty === true && mEntry.ver === CACHE_SCHEMA_VER);
+        if (!mHasValid) continue;
+
+        const cur = targetChars[avatar];
+        const curHasSummary = cur?.summary?.ver === CACHE_SCHEMA_VER;
+        const mHasSummary = mEntry.summary?.ver === CACHE_SCHEMA_VER;
+
+        if (!cur || (!curHasSummary && mHasSummary) || (!cur.checkedStamp && mEntry.checkedStamp)) {
+          targetChars[avatar] = mEntry;
+          restored++;
+        }
+      }
+
+      if (restored > 0) {
+        storageDirty = true;
+        triggerSaveSettings();
+      }
+    } catch { /* ignore */ }
+  })();
+  return mirrorHydratePromise;
 }
 
 /**

@@ -15,13 +15,50 @@ const MONTH_MAP = {
   dec: 11, december: 11,
 };
 
+function buildSafeLocalDate(year, monthIdx, day, hour = 0, minute = 0, second = 0, ms = 0) {
+  if (
+    !Number.isFinite(year) || year < 1970 || year > 9999 ||
+    !Number.isFinite(monthIdx) || monthIdx < 0 || monthIdx > 11 ||
+    !Number.isFinite(day) || day < 1 || day > 31 ||
+    !Number.isFinite(hour) || hour < 0 || hour > 23 ||
+    !Number.isFinite(minute) || minute < 0 || minute > 59 ||
+    !Number.isFinite(second) || second < 0 || second > 59
+  ) {
+    return null;
+  }
+  const safeMs = Number.isFinite(ms) ? Math.max(0, Math.min(999, Math.floor(ms))) : 0;
+  const d = new Date(year, monthIdx, day, hour, minute, second, safeMs);
+  if (!Number.isFinite(d.getTime()) || d.getFullYear() !== year || d.getMonth() !== monthIdx || d.getDate() !== day) {
+    return null;
+  }
+  return d;
+}
+
+function apply12HourMeridiem(hour, rawMeridiem) {
+  if (!rawMeridiem) return hour;
+  const m = String(rawMeridiem).toLowerCase().replace(/\./g, '').trim();
+  if (m === 'pm' || m === '下午' || m === '傍晚' || m === '晚上' || m === '深夜') {
+    return hour < 12 ? hour + 12 : hour;
+  }
+  if (m === '中午') {
+    return (hour >= 1 && hour <= 10) ? hour + 12 : hour;
+  }
+  if (m === 'am' || m === '凌晨' || m === '早上' || m === '清晨' || m === '上午') {
+    return hour === 12 ? 0 : hour;
+  }
+  return hour;
+}
+
 /**
- * 解析 SillyTavern / TauriTavern 各类历史消息 send_date 格式：
- * 1. 英文格式: "January 15, 2026 3:45pm" / "Jan 15, 2026 03:45 pm"
- * 2. 纯数字毫秒时间戳: 1736927100000 / "1736927100000"
- * 3. 旧版 ST UTC 人性化时间戳: "2025-05-01 @ 14h 30m 20s 123ms"
- * 4. 标准/中文冒号日期: "2025-05-01 14:30:20" / "2025-05-01@14h30m20s"
- * 5. 标准 ISO 字符串与 Date 实例
+ * 解析 SillyTavern / TauriTavern 各类历史与现代消息 send_date 格式：
+ * 1. 纯数字时间戳（兼容 10 位秒、13 位毫秒、16 位微秒及浮点数字串）
+ * 2. 全系列 @ 人性化时间戳（兼容 @ 前后有无空格、单双数月日时分秒、带或不带 ms）:
+ *    "2024-7-12 @14h 30m 20s 123ms" / "2026-12-13@23h45m21s881ms" / "2025-05-01 @ 14h 30m 20s"
+ * 3. 英文格式（兼容星期前缀、1st/2nd/3rd/4th 序数词、年份逗号、a.m./p.m.、Day Month Year）:
+ *    "January 15, 2026 3:45pm" / "April 30th, 2024 8:35 PM" / "27 Aug 2026, 03:50 am"
+ * 4. 中文日期时间格式:
+ *    "2025年5月1日 14:30" / "2025年5月1日 下午2:35:10" / "2025年5月1日 晚上8点30分"
+ * 5. 标准 ISO 8601（保留原时区偏移）与本地冒号/斜杠日期时间及美式 M/D/YYYY 格式
  */
 export function parseTavernDate(v) {
   if (v == null || v === '') return null;
@@ -29,82 +66,193 @@ export function parseTavernDate(v) {
     return Number.isFinite(v.getTime()) ? v : null;
   }
 
-  if (typeof v === 'number' || (typeof v === 'string' && /^\d+$/.test(v.trim()))) {
-    const num = Number(v);
-    // 兼容秒级时间戳（10位）与毫秒级（13位）
-    const ms = num > 0 && num < 10000000000 ? num * 1000 : num;
+  if (typeof v === 'number') {
+    if (!Number.isFinite(v) || v <= 0) return null;
+    let ms = v;
+    if (ms < 1e11) ms *= 1000;
+    else if (ms > 1e15) ms = Math.floor(ms / 1000);
     const d = new Date(ms);
     return Number.isFinite(d.getTime()) ? d : null;
   }
 
   if (typeof v !== 'string') return null;
-  const raw = v.trim();
+  const raw = v.replace(/[\u200B-\u200F\uFEFF]/g, '').trim();
   if (!raw) return null;
 
-  // 1. 英文月份格式 "Month Day, Year HH:MM am/pm"
-  const eng = raw.match(/^([A-Za-z]+)\s+(\d{1,2}),\s*(\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?$/i);
-  if (eng) {
-    const monthIdx = MONTH_MAP[eng[1].toLowerCase()];
-    if (monthIdx !== undefined) {
-      const day = Number(eng[2]);
-      const year = Number(eng[3]);
-      let hour = Number(eng[4]);
-      const minute = Number(eng[5]);
-      const second = Number(eng[6] || 0);
-      const ampm = eng[7] ? eng[7].toLowerCase() : '';
-      if (ampm === 'pm' && hour < 12) hour += 12;
-      else if (ampm === 'am' && hour === 12) hour = 0;
-      const d = new Date(year, monthIdx, day, hour, minute, second);
-      return Number.isFinite(d.getTime()) ? d : null;
-    }
-  }
-
-  // 2. 旧版 ST 带空格 @ 的 UTC 时间戳: "2025-05-01 @ 14h 30m 20s 123ms"
-  const legacyUtc = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})\s+@\s+(\d{1,2})h\s*(\d{1,2})m\s*(\d{1,2})s(?:\s*(\d{1,3})ms)?$/i);
-  if (legacyUtc) {
-    const [, y, mo, day, h, mi, sec, ms] = legacyUtc;
-    const d = new Date(Date.UTC(+y, +mo - 1, +day, +h, +mi, +sec, +(ms || 0)));
-    if (+mo >= 1 && +mo <= 12 && +day >= 1 && d.getUTCDate() === +day && +h < 24 && +mi < 60 && +sec < 60) {
-      return d;
-    }
-    return null;
-  }
-
-  // 3. 文件名风格或紧凑格式: "2025-05-01@14h30m20s" 或 "2025-05-01 14:30:20"
-  const normalized = raw
-    .replace(/(\d{1,2})h(\d{1,2})m(\d{1,2})s/i, '$1:$2:$3')
-    .replace(/(\d)(am|pm)$/i, '$1 $2');
-
-  const localMatch = normalized.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})[T @]+(\d{1,2})[：:](\d{1,2})(?:[：:](\d{1,2}))?(?:[：:.](\d+))?$/);
-  if (localMatch) {
-    const [, y, mo, day, h, mi, sec, ms] = localMatch;
-    const d = new Date(+y, +mo - 1, +day, +h, +mi, +(sec || 0), +(ms || 0));
+  // 1. 纯数字时间戳字符串（含小数秒如 "1736927100.123"）
+  if (/^\d+(?:\.\d+)?$/.test(raw)) {
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num <= 0) return null;
+    let ms = num;
+    if (ms < 1e11) ms = Math.round(ms * 1000);
+    else if (ms > 1e15) ms = Math.floor(ms / 1000);
+    const d = new Date(ms);
     return Number.isFinite(d.getTime()) ? d : null;
   }
 
-  // 4. 兜底原生解析
+  // 2. SillyTavern / TauriTavern 全系列 @ 时间戳（按本地时间还原真实聊天日期，兼容 @ 两侧任意空格及尾部 ms）
+  const atMatch = raw.match(
+    /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\s*@\s*(\d{1,2})\s*h\s*(\d{1,2})\s*m(?:\s*(\d{1,2})\s*s?)?(?:\s*(\d{1,4})\s*ms)?$/i
+  );
+  if (atMatch) {
+    const [, y, mo, day, h, mi, sec, ms] = atMatch;
+    return buildSafeLocalDate(+y, +mo - 1, +day, +h, +mi, +(sec || 0), +(ms || 0));
+  }
+
+  // 3. 标准带时区 ISO 8601 字符串（含 Z 或 ±HH:MM 偏移，交由原生 Date 精确换算到本地时区）
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})$/i.test(raw)) {
+    const isoDate = new Date(raw);
+    return Number.isFinite(isoDate.getTime()) ? isoDate : null;
+  }
+
+  // 4. 英文月份格式（剥离星期前缀与 1st/2nd/3rd/4th 序数后缀）
+  if (/[A-Za-z]{3}/.test(raw)) {
+    const cleanedEng = raw
+      .replace(/^(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)[.,]?\s+/i, '')
+      .replace(/\b(\d{1,2})(?:st|nd|rd|th)\b/gi, '$1')
+      .replace(/\b([ap])\.m\.?/gi, '$1m')
+      .trim();
+
+    // 4a. "Month Day, Year [at] HH:MM[:SS][.ms] [am/pm]"
+    const engMDY = cleanedEng.match(
+      /^([A-Za-z]+)\.?\s+(\d{1,2})(?:,\s*|\s+)(\d{4})(?:,?\s+(?:at\s+)?(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.(\d{1,4}))?\s*(am|pm)?)?$/i
+    );
+    if (engMDY) {
+      const monthIdx = MONTH_MAP[engMDY[1].toLowerCase()];
+      if (monthIdx !== undefined) {
+        const day = +engMDY[2];
+        const year = +engMDY[3];
+        const hour = engMDY[4] !== undefined ? apply12HourMeridiem(+engMDY[4], engMDY[8]) : 0;
+        const minute = +(engMDY[5] || 0);
+        const second = +(engMDY[6] || 0);
+        const ms = +(engMDY[7] || 0);
+        return buildSafeLocalDate(year, monthIdx, day, hour, minute, second, ms);
+      }
+    }
+
+    // 4b. "Day Month Year [at] HH:MM[:SS][.ms] [am/pm]"
+    const engDMY = cleanedEng.match(
+      /^(\d{1,2})\s+([A-Za-z]+)\.?(?:,\s*|\s+)(\d{4})(?:,?\s+(?:at\s+)?(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.(\d{1,4}))?\s*(am|pm)?)?$/i
+    );
+    if (engDMY) {
+      const monthIdx = MONTH_MAP[engDMY[2].toLowerCase()];
+      if (monthIdx !== undefined) {
+        const day = +engDMY[1];
+        const year = +engDMY[3];
+        const hour = engDMY[4] !== undefined ? apply12HourMeridiem(+engDMY[4], engDMY[8]) : 0;
+        const minute = +(engDMY[5] || 0);
+        const second = +(engDMY[6] || 0);
+        const ms = +(engDMY[7] || 0);
+        return buildSafeLocalDate(year, monthIdx, day, hour, minute, second, ms);
+      }
+    }
+  }
+
+  // 5. 中文 / CJK 日期时间格式（如 "2025年5月1日 下午2:35:10" / "2025-5-1 晚上8点30分" / "2025年5月1日"）
+  if (/[年月日点时分秒]|凌晨|早上|清晨|上午|中午|下午|傍晚|晚上|深夜/.test(raw)) {
+    const cnMatch = raw.match(
+      /^(\d{4})\s*(?:年|[-/.])\s*(\d{1,2})\s*(?:月|[-/.])\s*(\d{1,2})\s*日?(?:\s*(?:\([^)]*\)|（[^）]*）|周[一二三四五六日天]|星期[一二三四五六日天]))?(?:\s*(凌晨|早上|清晨|上午|中午|下午|傍晚|晚上|深夜))?\s*(?:(\d{1,2})\s*(?:[:：点时])\s*(\d{1,2})\s*分?(?:\s*[:：]\s*(\d{1,2})|\s*(\d{1,2})\s*秒)?(?:\s*(凌晨|早上|清晨|上午|中午|下午|傍晚|晚上|深夜|am|pm))?)?$/i
+    );
+    if (cnMatch) {
+      const year = +cnMatch[1];
+      const monthIdx = +cnMatch[2] - 1;
+      const day = +cnMatch[3];
+      const period = cnMatch[4] || cnMatch[9] || '';
+      const rawHour = cnMatch[5] !== undefined ? +cnMatch[5] : 0;
+      const hour = apply12HourMeridiem(rawHour, period);
+      const minute = +(cnMatch[6] || 0);
+      const second = +(cnMatch[7] || cnMatch[8] || 0);
+      return buildSafeLocalDate(year, monthIdx, day, hour, minute, second, 0);
+    }
+  }
+
+  // 6. 标准本地 YYYY[-/.]M[-/.]D [T @] HH:mm(:ss)(.ms) [am/pm] 或纯日期 YYYY-M-D
+  const normalized = raw
+    .replace(/(\d{1,2})\s*h\s*(\d{1,2})\s*m(?:\s*(\d{1,2})\s*s)?(?:\s*(\d{1,4})\s*ms)?/i, (_, hh, mm, ss, mss) => {
+      const base = `${hh}:${mm}:${ss || '00'}`;
+      return mss ? `${base}.${mss}` : base;
+    })
+    .replace(/\b([ap])\.m\.?/gi, '$1m')
+    .replace(/(\d)(am|pm)$/i, '$1 $2');
+
+  const localYMD = normalized.match(
+    /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[T @,]+(\d{1,2})[：:](\d{1,2})(?:[：:](\d{1,2}))?(?:[：:.](\d{1,4}))?\s*(am|pm)?)?$/i
+  );
+  if (localYMD) {
+    const [, y, mo, day, h, mi, sec, ms, ampm] = localYMD;
+    const hour = h !== undefined ? apply12HourMeridiem(+h, ampm) : 0;
+    return buildSafeLocalDate(+y, +mo - 1, +day, hour, +(mi || 0), +(sec || 0), +(ms || 0));
+  }
+
+  // 7. 美式斜杠日期 "M/D/YYYY, h:mm:ss AM/PM"
+  const usMDY = normalized.match(
+    /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})(?:,?\s+(\d{1,2})[：:](\d{2})(?:[：:](\d{2}))?\s*(am|pm)?)?$/i
+  );
+  if (usMDY && +usMDY[1] >= 1 && +usMDY[1] <= 12) {
+    const [, mo, day, y, h, mi, sec, ampm] = usMDY;
+    const hour = h !== undefined ? apply12HourMeridiem(+h, ampm) : 0;
+    return buildSafeLocalDate(+y, +mo - 1, +day, hour, +(mi || 0), +(sec || 0), 0);
+  }
+
+  // 8. 原生兜底解析
   const fallback = new Date(normalized);
   return Number.isFinite(fallback.getTime()) ? fallback : null;
 }
 
 /**
- * 从酒馆聊天存档文件名中提取创建时间
- * 例如: "Alice - 2025-05-01@14h30m20s.jsonl"
+ * 从酒馆聊天存档文件名中提取创建时间（兼容新旧单双数位、空格 @、以及英文日期命名存档）
+ * 例如:
+ * - "Alice - 2025-05-01@14h30m20s.jsonl"
+ * - "2026-8-27 @03h 50m 12s 450ms.jsonl"
+ * - "Aug 27, 2026 3:50 AM.jsonl"
  */
 export function parseTimeFromFilename(filename) {
   if (!filename) return null;
-  const match = String(filename).match(/(\d{4}-\d{2}-\d{2})@(\d{2})h(\d{2})m(\d{2})s/);
-  if (!match) return null;
-  const [, dateStr, hours, minutes, seconds] = match;
-  const totalSeconds = parseInt(hours, 10) * 3600 + parseInt(minutes, 10) * 60 + parseInt(seconds, 10);
-  const dateObject = new Date(`${dateStr}T${hours}:${minutes}:${seconds}`);
-  return {
-    date: dateStr,
-    time: `${hours}:${minutes}:${seconds}`,
-    fullDateTime: `${dateStr} ${hours}:${minutes}:${seconds}`,
-    totalSeconds,
-    dateObject: Number.isFinite(dateObject.getTime()) ? dateObject : null,
-  };
+  const cleanName = String(filename).replace(/\.jsonl?$/i, '').trim();
+
+  const match = cleanName.match(
+    /(\d{4})-(\d{1,2})-(\d{1,2})\s*@\s*(\d{1,2})\s*h\s*(\d{1,2})\s*m(?:\s*(\d{1,2})\s*s)?(?:\s*(\d{1,4})\s*ms)?/i
+  );
+  if (match) {
+    const [, y, mo, day, h, mi, sec, ms] = match;
+    const pad = n => String(n).padStart(2, '0');
+    const dateStr = `${y}-${pad(mo)}-${pad(day)}`;
+    const hh = pad(h);
+    const mm = pad(mi);
+    const ss = pad(sec || 0);
+    const totalSeconds = parseInt(hh, 10) * 3600 + parseInt(mm, 10) * 60 + parseInt(ss, 10);
+    const dateObject = buildSafeLocalDate(+y, +mo - 1, +day, +h, +mi, +(sec || 0), +(ms || 0));
+    return {
+      date: dateStr,
+      time: `${hh}:${mm}:${ss}`,
+      fullDateTime: `${dateStr} ${hh}:${mm}:${ss}`,
+      totalSeconds,
+      dateObject,
+    };
+  }
+
+  // 兼容英文月份风格存档名（如 "Aug 27, 2026 3:50 AM" 或 "Branch #1 - Aug 27, 2026 3:50 AM"）
+  const engSub = cleanName.match(
+    /([A-Za-z]{3,9}\.?\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}(?:,?\s+\d{1,2}:\d{2}(?::\d{2})?\s*(?:am|pm))?)/i
+  );
+  if (engSub) {
+    const dt = parseTavernDate(engSub[1]);
+    if (dt) {
+      const dateStr = toDayKey(dt);
+      const hh = String(dt.getHours()).padStart(2, '0');
+      const mm = String(dt.getMinutes()).padStart(2, '0');
+      const ss = String(dt.getSeconds()).padStart(2, '0');
+      return {
+        date: dateStr,
+        time: `${hh}:${mm}:${ss}`,
+        fullDateTime: `${dateStr} ${hh}:${mm}:${ss}`,
+        totalSeconds: dt.getHours() * 3600 + dt.getMinutes() * 60 + dt.getSeconds(),
+        dateObject: dt,
+      };
+    }
+  }
+
+  return null;
 }
 
 /**

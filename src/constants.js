@@ -11,8 +11,8 @@ export const LEGACY_BACKUP_TYPE = 'chat-companion-stats-backup';
 // 2015-01-01，早于酒馆诞生的时间戳视为异常脏数据
 export const MIN_VALID_TIMESTAMP = 1420070400000;
 
-// 统计与去重缓存结构版本号（升级后自动作废旧版算错的 v1/v2 缓存并无缝重算）
-export const CACHE_SCHEMA_VER = 3;
+// 统计与去重缓存结构版本号（升级后自动作废旧版算错的 v1~v3 缓存并无缝重算一次，之后永久秒开）
+export const CACHE_SCHEMA_VER = 4;
 
 export const DEFAULT_SETTINGS = {
   // 全局唯一去重开关（开启后：跨分支复制楼层与同楼多次重Roll均只计 1 次真实互动，不同支线新聊剧情完整保留）

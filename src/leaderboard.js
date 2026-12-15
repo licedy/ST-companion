@@ -8,6 +8,7 @@ import {
   getSettings,
   isDedupEnabled,
   updateSettings,
+  ensureLocalCacheMirrorHydrated,
 } from './storage.js';
 import {
   scanGlobalLeaderboard,
@@ -347,6 +348,7 @@ export function bindGlobalLeaderboardEvents(showPreviewCallback, onSettingsSync 
    * - forceFull = true（手动点右上角刷新）：强制重新校验全库角色元数据
    */
   async function loadLeaderboardData(forceFull = false) {
+    await ensureLocalCacheMirrorHydrated();
     const $modal = $('#cas-global-modal');
     const $spinner = $('#cas-global-spinner');
     const $syncBar = $('#cas-global-sync-bar');
@@ -370,7 +372,7 @@ export function bindGlobalLeaderboardEvents(showPreviewCallback, onSettingsSync 
         return;
       }
 
-      // 仅有少量新增/当前角色需后台增量校验
+      // 仅有少量新增/未校准角色需后台增量校验（支持边校准边实时刷新榜单前排数字）
       $refreshBtn.addClass('is-spinning');
       if (status.pendingChars > 3) {
         $syncText.text(`正在后台补齐未索引角色 (${status.cachedChars}/${status.totalChars})...`);
@@ -386,6 +388,11 @@ export function bindGlobalLeaderboardEvents(showPreviewCallback, onSettingsSync 
             if (status.pendingChars > 3) {
               $syncText.text(`正在后台补齐未索引角色 (${done}/${total})...`);
             }
+          },
+          onBatchUpdated: (liveList) => {
+            if (!$modal.hasClass('cas-modal-visible')) return;
+            $modal.data('tempStatsData', liveList);
+            renderGlobalLeaderboardList(liveList, getActiveTab(), true);
           },
         });
         if (!$modal.hasClass('cas-modal-visible')) return;

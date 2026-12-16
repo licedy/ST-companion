@@ -446,6 +446,43 @@ export async function jumpToCharacterChat(avatar, fileName) {
 }
 
 /**
+ * 切换到指定角色的当前/默认聊天界面（支持尚未聊过 0 存档的新角色，供「今日相逢」一键进场）
+ */
+export async function switchToCharacter(avatar, preferredFileName = '') {
+  await ensureHostBindings();
+  const ctx = getSTContext();
+  const chars = getAllCharacters();
+  const id = chars.findIndex(c => c && c.avatar === avatar);
+  if (id < 0) throw new Error('未找到该角色卡，可能已被移除');
+  if (ctx?.isGenerating) throw new Error('请等待当前回复生成完成后再切换角色');
+
+  const cleanFile = String(preferredFileName || '').replace(/\.jsonl?$/i, '').trim();
+  if (cleanFile) {
+    try {
+      await jumpToCharacterChat(avatar, cleanFile);
+      return;
+    } catch {
+      // 若指定文件不存在则回退为打开该角色默认/最新聊天
+    }
+  }
+
+  if (ctx && typeof ctx.selectCharacterById === 'function') {
+    await ctx.selectCharacterById(id);
+    return;
+  }
+  if (cachedScriptMod && typeof cachedScriptMod.selectCharacterById === 'function') {
+    await cachedScriptMod.selectCharacterById(String(id));
+    return;
+  }
+  const domCard = document.querySelector(`.character_select[chid="${id}"]`);
+  if (domCard) {
+    domCard.click();
+    return;
+  }
+  throw new Error('当前酒馆版本暂不支持自动切换角色');
+}
+
+/**
  * 原生确认弹窗（优先使用酒馆 Popup，兼容 iOS / Tauri 桌面端）
  */
 export async function showConfirmDialog(message) {

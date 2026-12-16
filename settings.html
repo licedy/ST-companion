@@ -10,7 +10,10 @@
           <div class="cas-stat-item cas-char-header-row">
             <span class="cas-stat-label">角色：</span>
             <span class="cas-stat-value" id="cas-character" style="flex-grow: 1;">未知</span>
-            <span id="cas-dedup-badge" class="cas-dedup-badge" style="display: none;" title="当前已启用去重统计">去重</span>
+            <label id="cas-panel-dedup-pill" class="cas-panel-dedup-pill" title="点击勾选切换：开启后仅统计真实互动（剔除开分支复制与同楼重Roll）">
+              <input type="checkbox" id="cas-panel-dedup-chk" />
+              <span>去重</span>
+            </label>
             <input id="cas-refresh" type="button" class="menu_button cas-btn-secondary cas-mini-btn" value="刷新" />
             <div id="cas-settings-btn" class="menu_button cas-btn-secondary cas-gear-btn" title="设置">
               <i class="fa-solid fa-gear"></i>
@@ -67,6 +70,11 @@
               <i class="fa-regular fa-calendar-check"></i> 陪伴日历
             </button>
             <input id="cas-global-stats" type="button" class="menu_button cas-btn-secondary" value="全局陪伴排行" />
+          </div>
+          <div class="cas-primary-actions">
+            <button id="cas-open-serendipity" type="button" class="menu_button cas-btn-secondary cas-seren-entry-btn">
+              <i class="fa-solid fa-wand-magic-sparkles"></i> 今日相逢 · 此刻去见谁
+            </button>
           </div>
         </div>
 
@@ -255,8 +263,8 @@
 
         <div class="cas-setting-row">
           <div class="cas-setting-text">
-            <label class="cas-setting-name" for="cas-quick-cal-toggle">快捷菜单显示「陪伴日历」</label>
-            <div class="cas-setting-desc">在聊天输入框左侧的扩展魔法棒菜单中显示陪伴日历快捷入口。</div>
+            <label class="cas-setting-name" for="cas-quick-cal-toggle">快捷菜单显示「陪伴日历 / 今日相逢」</label>
+            <div class="cas-setting-desc">在聊天输入框左侧的扩展魔法棒菜单中显示陪伴日历与今日相逢快捷入口。</div>
           </div>
           <label class="cas-switch">
             <input type="checkbox" id="cas-quick-cal-toggle">

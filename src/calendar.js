@@ -6,6 +6,7 @@ import {
   getCurrentCharacterInfo,
   getCharacterAvatarUrlByFile,
   jumpToCharacterChat,
+  switchToCharacter,
   notifyToast,
   syncHostThemeVars,
   getHostThemeSnapshot,
@@ -25,10 +26,17 @@ import {
 import {
   buildCalendarDaysFromCache,
   scanAllForCalendar,
+  getCharacterProfileFromCache,
+  ensureSingleCharacterIndexed,
   cancelScopedScan,
   isScanActive,
   attachScanListeners,
 } from './scanner.js';
+import {
+  renderCharacterFootprintView,
+  hydrateMemorableQuoteBox,
+  buildAnnualNarrativeHtml,
+} from './char-profile.js';
 
 const WEEKDAYS_CN = ['一', '二', '三', '四', '五', '六', '日'];
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -41,7 +49,7 @@ let externalOnSettingsSync = null;
 
 // 日历视图内部状态
 const calState = {
-  view: 'month',          // 'month' | 'year'
+  view: 'month',          // 'footprint' | 'month' | 'year'
   year: new Date().getFullYear(),
   month: new Date().getMonth() + 1, // 1..12
   selectedDay: toDayKey(new Date()),
@@ -58,6 +66,10 @@ const calState = {
   charOptions: [],        // [{ avatar, name, floors, daysCount }]
   lastStatusText: '',
   jumping: false,
+  singleIndexingAvatar: '',
+  externalBackHandler: null,
+  externalBackLabel: '',
+  internalBackSnapshot: null,
 };
 
 /**
@@ -298,14 +310,19 @@ function ensureCalendarDialog() {
       <!-- 顶栏 -->
       <header class="cas-cal-header">
         <div class="cas-cal-brand">
+          <button type="button" id="cas-cal-back-btn" class="cas-cal-back-btn" style="display: none;">
+            <i class="fa-solid fa-arrow-left"></i>
+            <span id="cas-cal-back-text">返回</span>
+          </button>
           <span class="cas-cal-brand-icon"><i class="fa-regular fa-calendar-check"></i></span>
           <div class="cas-cal-brand-titles">
-            <h3>陪伴日历</h3>
+            <h3 id="cas-cal-main-title">陪伴日历</h3>
             <span id="cas-cal-subtitle" class="cas-cal-subtitle">按日回看每一段相伴足迹</span>
           </div>
         </div>
         <div class="cas-cal-header-actions">
           <div class="cas-cal-seg" role="tablist" aria-label="视图切换">
+            <button type="button" class="cas-cal-seg-btn" data-cal-view="footprint">相伴足迹</button>
             <button type="button" class="cas-cal-seg-btn active" data-cal-view="month">月历回看</button>
             <button type="button" class="cas-cal-seg-btn" data-cal-view="year">全年回看</button>
           </div>
@@ -369,6 +386,9 @@ function ensureCalendarDialog() {
 
       <!-- 主体内容区 -->
       <div id="cas-cal-body" class="cas-cal-body">
+        <!-- 单人专属「相伴足迹」（只显示聊过的日子柱状图 + 总览数据 + 相伴记忆签/时光拾音） -->
+        <div id="cas-cal-footprint-section" class="cas-cal-footprint-layout" style="display: none;"></div>
+
         <!-- 月历视图：左侧日历网格 + 右侧当日议程 -->
         <div id="cas-cal-month-section" class="cas-cal-month-layout">
           <div class="cas-cal-grid-pane">
@@ -490,7 +510,6 @@ function renderScopeDropdown() {
       itemsHtml.push(`
         <button type="button" class="cas-cal-scope-item ${isAct ? 'is-active' : ''}" data-scope-val="${escapeHtml(item.avatar)}">
           <span class="cas-cal-scope-item-main">
-            <span class="cas-cal-scope-dot" style="${getCharChipStyleVars(item.avatar)}"></span>
             <span>${escapeHtml(item.name)}</span>
           </span>
           <span class="cas-cal-scope-item-badge">${item.floors} 楼 · ${item.daysCount} 天</span>
@@ -527,6 +546,54 @@ function toggleScopeMenu(forceOpen) {
 }
 
 /**
+ * 若当前在单人「相伴足迹」下选中的角色尚未建立按日 summary（如单存档角色此前仅有排行轻量快照），按需秒级为该角色建立足迹
+ */
+async function maybeEnsureSingleCharIndexed(avatar) {
+  if (!avatar || calState.singleIndexingAvatar === avatar) return;
+  const prof = getCharacterProfileFromCache(avatar);
+  if (!prof || !prof.needsSingleScan) return;
+
+  calState.singleIndexingAvatar = avatar;
+  renderCalendarUI();
+  try {
+    await ensureSingleCharacterIndexed(avatar);
+  } catch (err) {
+    console.warn('[CompanionAssistant] Single char footprint index failed:', err);
+  } finally {
+    if (calState.singleIndexingAvatar === avatar) {
+      calState.singleIndexingAvatar = '';
+    }
+    if (dialogEl && dialogEl.open) {
+      reloadCalendarFromSyncCache(true);
+      renderCalendarUI();
+    }
+  }
+}
+
+/**
+ * 在日历内部点击任意角色（如月度前三名奖牌、当日卡片头像/名字、年度榜首）直达 Ta 的单人「相伴足迹」，并压入一键返回快照
+ */
+function navigateToCharacterFootprintInsideCalendar(targetAvatar) {
+  if (!targetAvatar) return;
+  if (calState.view !== 'footprint' || calState.scopeAvatar !== targetAvatar) {
+    calState.internalBackSnapshot = {
+      view: calState.view,
+      scopeAvatar: calState.scopeAvatar,
+      year: calState.year,
+      month: calState.month,
+      selectedDay: calState.selectedDay,
+      label: calState.scopeAvatar ? '返回上页' : (calState.view === 'year' ? '返回年历' : '返回月历'),
+    };
+  }
+  calState.scopeAvatar = targetAvatar;
+  calState.view = 'footprint';
+  calState.lastStatusText = '';
+  reloadCalendarFromSyncCache(true);
+  renderCalendarUI();
+  maybeEnsureSingleCharIndexed(targetAvatar);
+}
+
+/**
  * 渲染整个日历内部视图
  */
 function renderCalendarUI() {
@@ -537,9 +604,27 @@ function renderCalendarUI() {
     btn.classList.toggle('active', btn.dataset.calView === calState.view);
   });
 
+  // 顶栏左上角「← 返回」按钮（支持返回排行榜或返回日历上一视角）
+  const backBtn = dialogEl.querySelector('#cas-cal-back-btn');
+  const backText = dialogEl.querySelector('#cas-cal-back-text');
+  if (backBtn && backText) {
+    if (calState.internalBackSnapshot) {
+      backText.textContent = calState.internalBackSnapshot.label || '返回';
+      backBtn.style.display = 'inline-flex';
+    } else if (typeof calState.externalBackHandler === 'function') {
+      backText.textContent = calState.externalBackLabel || '返回排行';
+      backBtn.style.display = 'inline-flex';
+    } else {
+      backBtn.style.display = 'none';
+    }
+  }
+
+  // 在「相伴足迹」单人全周期视图下隐藏年/月翻页器（柱状图一次性展示所有聊过的日子）
+  const navGroup = dialogEl.querySelector('.cas-cal-nav-group');
   const yearInput = dialogEl.querySelector('#cas-cal-year-input');
   const monthInput = dialogEl.querySelector('#cas-cal-month-input');
   const monthWrap = dialogEl.querySelector('#cas-cal-month-wrap');
+  if (navGroup) navGroup.style.display = calState.view === 'footprint' ? 'none' : '';
   if (yearInput && document.activeElement !== yearInput) yearInput.value = calState.year;
   if (monthInput && document.activeElement !== monthInput) monthInput.value = calState.month;
   if (monthWrap) monthWrap.style.display = calState.view === 'month' ? 'inline-flex' : 'none';
@@ -551,15 +636,25 @@ function renderCalendarUI() {
 
   renderScopeDropdown();
 
+  const fpSec = dialogEl.querySelector('#cas-cal-footprint-section');
   const monthSec = dialogEl.querySelector('#cas-cal-month-section');
   const yearSec = dialogEl.querySelector('#cas-cal-year-section');
 
-  if (calState.view === 'month') {
+  if (calState.view === 'footprint') {
+    fpSec.style.display = '';
+    monthSec.style.display = 'none';
+    yearSec.style.display = 'none';
+    const profile = calState.scopeAvatar ? getCharacterProfileFromCache(calState.scopeAvatar) : null;
+    const isIndexingThis = Boolean(calState.scopeAvatar && calState.singleIndexingAvatar === calState.scopeAvatar);
+    renderCharacterFootprintView(fpSec, profile, calState.selectedDay, isIndexingThis);
+  } else if (calState.view === 'month') {
+    fpSec.style.display = 'none';
     monthSec.style.display = '';
     yearSec.style.display = 'none';
     renderMonthView();
     renderAgendaPane();
   } else {
+    fpSec.style.display = 'none';
     monthSec.style.display = 'none';
     yearSec.style.display = '';
     renderYearView();
@@ -601,11 +696,17 @@ function renderMonthView() {
     }
   } else {
     const topChips = metrics.rankedChars.slice(0, 3).map((c, idx) => `
-      <span class="cas-cal-podium-chip" style="${getCharChipStyleVars(c.avatar)}">
+      <button
+        type="button"
+        class="cas-cal-podium-chip cas-cal-podium-clickable"
+        data-goto-char="${escapeHtml(c.avatar)}"
+        style="${getCharChipStyleVars(c.avatar)}"
+        title="点击查看「${escapeHtml(c.name)}」的单人相伴足迹"
+      >
         <span class="cas-cal-medal">${MEDALS[idx]}</span>
         <span class="cas-cal-podium-name">${escapeHtml(c.name)}</span>
         <span class="cas-cal-podium-count">${c.floors} 楼</span>
-      </span>
+      </button>
     `).join('');
 
     podiumEl.innerHTML = `
@@ -670,12 +771,13 @@ function renderMonthView() {
       isBusiest ? 'is-busiest' : '',
     ].filter(Boolean).join(' ');
 
+    // 去掉名字前占空间的圆点；奖牌独立包裹以便在 360px 窄屏格子里自动收起，把宽度 100% 留给角色名字
     const visibleChips = charEntries.slice(0, 3).map(r => {
       const medal = !isOutside ? (metrics.medalMap.get(r.avatar) || '') : '';
       return `
         <div class="cas-cal-chip" style="${getCharChipStyleVars(r.avatar)}" title="${escapeHtml(r.name)}: ${r.total} 楼">
-          <span class="cas-cal-chip-dot"></span>
-          <span class="cas-cal-chip-name">${medal ? `${medal}` : ''}${escapeHtml(r.name)}</span>
+          ${medal ? `<span class="cas-cal-chip-medal">${medal}</span>` : ''}
+          <span class="cas-cal-chip-name">${escapeHtml(r.name)}</span>
           <span class="cas-cal-chip-num">${r.total}</span>
         </div>
       `;
@@ -683,7 +785,7 @@ function renderMonthView() {
 
     const overflowCount = charEntries.length - 3;
     const overflowHtml = overflowCount > 0
-      ? `<div class="cas-cal-chip-more">+${overflowCount} 位 · 共 ${dayTotal} 楼</div>`
+      ? `<div class="cas-cal-chip-more">+${overflowCount}</div>`
       : '';
 
     cellsHtml.push(`
@@ -769,9 +871,24 @@ function renderAgendaPane() {
     return `
       <div class="cas-cal-agenda-card" style="${getCharChipStyleVars(rec.avatar)}">
         <div class="cas-cal-agenda-card-top">
-          <img class="cas-cal-agenda-avatar" src="${escapeHtml(avatarUrl)}" onerror="this.src='../img/char-default.png'" alt="" />
+          <img
+            class="cas-cal-agenda-avatar cas-cal-char-jump-trigger"
+            data-goto-char="${escapeHtml(rec.avatar)}"
+            src="${escapeHtml(avatarUrl)}"
+            onerror="this.src='../img/char-default.png'"
+            title="点击查看「${escapeHtml(rec.name)}」的单人相伴足迹"
+            alt=""
+          />
           <div class="cas-cal-agenda-meta">
-            <div class="cas-cal-agenda-name">${escapeHtml(rec.name)}</div>
+            <button
+              type="button"
+              class="cas-cal-agenda-name cas-cal-agenda-name-btn"
+              data-goto-char="${escapeHtml(rec.avatar)}"
+              title="点击查看「${escapeHtml(rec.name)}」的单人相伴足迹"
+            >
+              <span>${escapeHtml(rec.name)}</span>
+              <i class="fa-solid fa-chevron-right"></i>
+            </button>
             <div class="cas-cal-agenda-sub">
               <span>你 ${rec.user} 楼 · 角色 ${rec.char} 楼</span>
               ${timeSpanText ? `<span class="cas-cal-agenda-time"><i class="fa-regular fa-clock"></i> ${timeSpanText}</span>` : ''}
@@ -805,9 +922,11 @@ function renderYearView() {
   const { year } = calState;
   const ym = computeYearMetrics(year);
 
-  const topCharText = ym.topChar
-    ? `${escapeHtml(ym.topChar.name)}（${ym.topChar.floors} 楼）`
-    : '暂无';
+  const topCharHtml = ym.topChar
+    ? `<button type="button" class="cas-cal-year-topchar-btn" data-goto-char="${escapeHtml(ym.topChar.avatar)}" title="点击查看「${escapeHtml(ym.topChar.name)}」的单人相伴足迹">${escapeHtml(ym.topChar.name)}（${ym.topChar.floors} 楼）↗</button>`
+    : '<b>暂无</b>';
+
+  const narrativeHtml = buildAnnualNarrativeHtml(year, ym, calState.daysData, calState.scopeAvatar);
 
   const rowsHtml = ym.months.map(m => {
     const rank = ym.monthRankMap.get(m.month) || 0;
@@ -833,6 +952,7 @@ function renderYearView() {
   }).join('');
 
   yearSec.innerHTML = `
+    ${narrativeHtml}
     <div class="cas-cal-year-cards">
       <div class="cas-cal-year-stat">
         <span>${year} 全年总楼层</span>
@@ -848,18 +968,18 @@ function renderYearView() {
       </div>
       <div class="cas-cal-year-stat">
         <span>年度最多相伴</span>
-        <b>${topCharText}</b>
+        ${topCharHtml}
       </div>
     </div>
     <div class="cas-cal-year-chart">
       ${rowsHtml}
     </div>
-    <div class="cas-cal-year-tip">点击任意月份即可切回该月详细日历视图</div>
+    <div class="cas-cal-year-tip">点击任意月份可切回该月日历 · 点击榜首角色可看 Ta 的相伴足迹</div>
   `;
 }
 
 /**
- * 渲染底部诊断状态文案
+ * 渲染底部精简有效信息（绝不冗长挤压右侧「增量刷新」按钮）
  */
 function renderFooterStatus() {
   const statusEl = dialogEl?.querySelector('#cas-cal-status');
@@ -871,17 +991,17 @@ function renderFooterStatus() {
   }
 
   const activeDaysCount = Object.keys(calState.daysData).length;
-  const settings = getSettings();
-  const dedupLabel = isDedupEnabled(settings) ? '已开启去重' : '原始不去重';
-
   if (calState.indexedChars === 0 && calState.totalChars > 0) {
-    statusEl.textContent = `共 ${calState.totalChars} 位角色 · 正在准备增量整理日历足迹...`;
+    statusEl.textContent = `准备整理 ${calState.totalChars} 位角色...`;
+    return;
+  }
+
+  if (calState.scopeAvatar) {
+    statusEl.textContent = `${resolveCharNameByAvatar(calState.scopeAvatar)} · 活跃 ${activeDaysCount} 天`;
+  } else if (calState.indexedChars < calState.totalChars) {
+    statusEl.textContent = `已整理 ${calState.indexedChars}/${calState.totalChars} 位 · 活跃 ${activeDaysCount} 天`;
   } else {
-    const scopeHint = calState.scopeAvatar
-      ? `当前筛选：${resolveCharNameByAvatar(calState.scopeAvatar)}`
-      : `已索引 ${calState.indexedChars}/${calState.totalChars} 位角色（${calState.activeChars} 位有记录）`;
-    const invHint = calState.invalidDates > 0 ? ` · 忽略无时间戳消息 ${calState.invalidDates} 条` : '';
-    statusEl.textContent = `${scopeHint} · 累计活跃 ${activeDaysCount} 天 · ${dedupLabel}${invHint}`;
+    statusEl.textContent = `${calState.activeChars} 位有记录 · 活跃 ${activeDaysCount} 天`;
   }
 }
 
@@ -965,6 +1085,29 @@ function bindCalendarDialogEvents(dlg) {
 
   dlg.querySelector('#cas-cal-close').addEventListener('click', closeDialog);
 
+  // 顶栏左上角「← 返回」按钮：优先退回日历内部上一视角，否则退回外部来源（如陪伴排行原滚动位置）
+  dlg.querySelector('#cas-cal-back-btn').addEventListener('click', () => {
+    if (calState.internalBackSnapshot) {
+      const snap = calState.internalBackSnapshot;
+      calState.internalBackSnapshot = null;
+      calState.view = snap.view || 'month';
+      calState.scopeAvatar = snap.scopeAvatar || '';
+      calState.year = snap.year || calState.year;
+      calState.month = snap.month || calState.month;
+      calState.selectedDay = snap.selectedDay || calState.selectedDay;
+      reloadCalendarFromSyncCache(false);
+      renderCalendarUI();
+      return;
+    }
+    if (typeof calState.externalBackHandler === 'function') {
+      const cb = calState.externalBackHandler;
+      calState.externalBackHandler = null;
+      calState.externalBackLabel = '';
+      closeDialog();
+      cb();
+    }
+  });
+
   // 严格防误触遮罩关闭：仅当按下和抬起都真实位于 .cas-cal-shell 矩形框外部时才关闭弹窗
   let backdropPointerDownOutside = false;
   dlg.addEventListener('pointerdown', (e) => {
@@ -1021,23 +1164,42 @@ function bindCalendarDialogEvents(dlg) {
     e.stopPropagation();
     const nextVal = itemBtn.dataset.scopeVal || '';
     calState.scopeAvatar = nextVal;
+    calState.internalBackSnapshot = null;
     calState.lastStatusText = '';
+    // 若在单人「相伴足迹」下切回了「全部角色」，自动切回全角色月历视图
+    if (!nextVal && calState.view === 'footprint') {
+      calState.view = 'month';
+    }
     toggleScopeMenu(false);
     reloadCalendarFromSyncCache(true);
     renderCalendarUI();
 
-    // 若切回全部角色且仍有未索引完的角色，自动继续补齐剩余角色
-    if (!nextVal && calState.pendingChars > 0 && !isScanActive('calendar')) {
+    if (nextVal) {
+      maybeEnsureSingleCharIndexed(nextVal);
+    } else if (calState.pendingChars > 0 && !isScanActive('calendar')) {
       runCalendarIncrementalScan(false, true);
     }
   });
 
-  // 视图切换：月历 / 全年
+  // 视图切换：相伴足迹 / 月历 / 全年
   dlg.querySelectorAll('.cas-cal-seg-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       const targetView = btn.dataset.calView;
       if (!targetView || calState.view === targetView) return;
       calState.view = targetView;
+
+      // 切换到「相伴足迹」时，若当前是「全部角色」，自动聚焦当前打开的角色（或历史对话第 1 名角色）
+      if (targetView === 'footprint' && !calState.scopeAvatar) {
+        const curChar = getCurrentCharacterInfo();
+        const fallbackAvatar = (curChar?.avatar && calState.charOptions.some(o => o.avatar === curChar.avatar))
+          ? curChar.avatar
+          : (calState.charOptions[0]?.avatar || curChar?.avatar || '');
+        if (fallbackAvatar) {
+          calState.scopeAvatar = fallbackAvatar;
+          reloadCalendarFromSyncCache(true);
+          maybeEnsureSingleCharIndexed(fallbackAvatar);
+        }
+      }
       renderCalendarUI();
     });
   });
@@ -1123,8 +1285,80 @@ function bindCalendarDialogEvents(dlg) {
     cancelScopedScan('calendar');
   });
 
-  // 代理点击：选择日期单元格 / 点击全年某月 / 点击存档一键跳转
+  // 代理点击：全界面角色跳转 / 相伴足迹柱状图联动 / 时光拾音换一句 / 选择日期 / 点击存档一键跳转
   dlg.querySelector('#cas-cal-body').addEventListener('click', async (e) => {
+    const jumpBtn = e.target.closest('.cas-cal-jump-btn');
+    if (jumpBtn) {
+      if (calState.jumping) return;
+      const avatar = jumpBtn.dataset.jumpAvatar;
+      const file = jumpBtn.dataset.jumpFile;
+      if (!avatar || !file) return;
+
+      calState.jumping = true;
+      jumpBtn.classList.add('is-loading');
+      try {
+        await jumpToCharacterChat(avatar, file);
+        notifyToast('success', `已打开存档：${file}`);
+        closeDialog();
+      } catch (err) {
+        notifyToast('warning', err?.message || '切换存档失败');
+      } finally {
+        calState.jumping = false;
+        jumpBtn.classList.remove('is-loading');
+      }
+      return;
+    }
+
+    const openCharBtn = e.target.closest('[data-open-char]');
+    if (openCharBtn && openCharBtn.dataset.openChar) {
+      if (calState.jumping) return;
+      const targetAvatar = openCharBtn.dataset.openChar;
+      calState.jumping = true;
+      try {
+        await switchToCharacter(targetAvatar);
+        notifyToast('success', `已切换到「${resolveCharNameByAvatar(targetAvatar)}」`);
+        closeDialog();
+      } catch (err) {
+        notifyToast('warning', err?.message || '切换角色失败');
+      } finally {
+        calState.jumping = false;
+      }
+      return;
+    }
+
+    const quoteNextBtn = e.target.closest('[data-quote-next]');
+    if (quoteNextBtn && quoteNextBtn.dataset.quoteNext) {
+      const fpSec = dlg.querySelector('#cas-cal-footprint-section');
+      hydrateMemorableQuoteBox(fpSec, quoteNextBtn.dataset.quoteNext, [], true);
+      return;
+    }
+
+    const gotoCharEl = e.target.closest('[data-goto-char]');
+    if (gotoCharEl && gotoCharEl.dataset.gotoChar) {
+      navigateToCharacterFootprintInsideCalendar(gotoCharEl.dataset.gotoChar);
+      return;
+    }
+
+    const fpDayEl = e.target.closest('[data-fp-day]');
+    if (fpDayEl && fpDayEl.dataset.fpDay) {
+      const key = fpDayEl.dataset.fpDay;
+      calState.selectedDay = key;
+      const fpSec = dlg.querySelector('#cas-cal-footprint-section');
+      if (fpSec) {
+        fpSec.querySelectorAll('.cas-fp-bar-col.is-selected, .cas-fp-day-row.is-selected').forEach(el => el.classList.remove('is-selected'));
+        const targetBar = fpSec.querySelector(`.cas-fp-bar-col[data-fp-day="${key}"]`);
+        const targetRow = fpSec.querySelector(`.cas-fp-day-row[data-fp-row="${key}"]`);
+        if (targetBar) targetBar.classList.add('is-selected');
+        if (targetRow) {
+          targetRow.classList.add('is-selected');
+          if (!fpDayEl.closest('.cas-fp-day-row')) {
+            targetRow.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          }
+        }
+      }
+      return;
+    }
+
     const dayBtn = e.target.closest('.cas-cal-day');
     if (dayBtn && dayBtn.dataset.dayKey) {
       const key = dayBtn.dataset.dayKey;
@@ -1151,36 +1385,14 @@ function bindCalendarDialogEvents(dlg) {
       const busiest = monthRow.dataset.busiestDay;
       calState.selectedDay = busiest || `${calState.year}-${pad2(calState.month)}-01`;
       renderCalendarUI();
-      return;
-    }
-
-    const jumpBtn = e.target.closest('.cas-cal-jump-btn');
-    if (jumpBtn) {
-      if (calState.jumping) return;
-      const avatar = jumpBtn.dataset.jumpAvatar;
-      const file = jumpBtn.dataset.jumpFile;
-      if (!avatar || !file) return;
-
-      calState.jumping = true;
-      jumpBtn.classList.add('is-loading');
-      try {
-        await jumpToCharacterChat(avatar, file);
-        notifyToast('success', `已打开存档：${file}`);
-        closeDialog();
-      } catch (err) {
-        notifyToast('warning', err?.message || '切换存档失败');
-      } finally {
-        calState.jumping = false;
-        jumpBtn.classList.remove('is-loading');
-      }
     }
   });
 }
 
 /**
  * 打开陪伴日历主弹窗
+ * - 支持传入 targetAvatar + initialView: 'footprint' 直接打开指定角色的单人「相伴足迹」柱状图与回忆签
  * - 自动同步酒馆当前美化主题色，100% 不透明不透底
- * - 已有缓存立即 0ms 渲染；若库内尚有未索引的其他角色（pendingChars > 0），自动并发补齐并流式实时上屏！
  */
 export async function openCompanionCalendar(options = {}) {
   if (options.onSettingsSync) {
@@ -1191,11 +1403,28 @@ export async function openCompanionCalendar(options = {}) {
   const dlg = ensureCalendarDialog();
   toggleScopeMenu(false);
 
-  if (options.defaultCurrentChar) {
+  calState.internalBackSnapshot = null;
+  calState.externalBackHandler = typeof options.onBack === 'function' ? options.onBack : null;
+  calState.externalBackLabel = options.backLabel || '';
+
+  if (options.targetAvatar) {
+    calState.scopeAvatar = options.targetAvatar;
+    calState.view = options.initialView || 'footprint';
+  } else if (options.defaultCurrentChar) {
     const cur = getCurrentCharacterInfo();
     if (cur?.avatar) {
       calState.scopeAvatar = cur.avatar;
     }
+  } else if (!options.keepPrevScope) {
+    // 常规从主面板点击「陪伴日历」打开时，若上次是从排行榜带进来的单人页，恢复为标准全角色月历
+    if (!calState.externalBackHandler && calState.view === 'footprint' && !options.initialView) {
+      calState.scopeAvatar = '';
+      calState.view = 'month';
+    }
+  }
+
+  if (options.initialView) {
+    calState.view = options.initialView;
   }
 
   await ensureLocalCacheMirrorHydrated();
@@ -1207,6 +1436,12 @@ export async function openCompanionCalendar(options = {}) {
     dlg.showModal();
   }
   attachVisualViewportSync(dlg);
+
+  // 若直接进入单人「相伴足迹」且该角色尚未建立按日 summary，优先秒级单独整理这 1 位角色！
+  if (calState.scopeAvatar && calState.view === 'footprint') {
+    await maybeEnsureSingleCharIndexed(calState.scopeAvatar);
+    return;
+  }
 
   // 若后台上次打开启动的建库仍在运行，直接无缝接管实时进度；否则按是否还有未建库角色决定显式建库或 0ms 静默核对
   if (calState.totalChars > 0) {

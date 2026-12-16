@@ -28,6 +28,7 @@ import {
   parseTimeFromFilename,
   parseFileSizeToBytes,
   formatBytes,
+  formatDateTimeCN,
   toDayKey,
   toHHMM,
   calcCompanionshipDays,
@@ -36,6 +37,7 @@ import {
   hash53,
   parseChatItemsCount,
   analyzeMessageForScan,
+  stripStoryTextForQuote,
   computeRawContentHash,
   buildFileTurnDedupKeys,
   computeBranchLineageHash,
@@ -156,19 +158,29 @@ function stripExt(fileName) {
   return String(fileName || '').replace(/\.jsonl?$/i, '');
 }
 
+function hasFiniteSummaryWords(summary) {
+  return Boolean(
+    summary?.raw &&
+    summary?.dedup &&
+    typeof summary.raw.w === 'number' &&
+    Number.isFinite(summary.raw.w) &&
+    typeof summary.dedup.w === 'number' &&
+    Number.isFinite(summary.dedup.w)
+  );
+}
+
 export function isValidV3Summary(summary) {
   return Boolean(
     summary &&
     summary.ver === CACHE_SCHEMA_VER &&
-    summary.raw &&
-    summary.dedup &&
+    hasFiniteSummaryWords(summary) &&
     typeof summary.filesSig === 'string' &&
     !summary.filesSig.startsWith('partial:')
   );
 }
 
 function isUsableSummary(summary) {
-  return Boolean(summary && summary.ver === CACHE_SCHEMA_VER && summary.raw && summary.dedup);
+  return Boolean(summary && summary.ver === CACHE_SCHEMA_VER && hasFiniteSummaryWords(summary));
 }
 
 function isValidEmptyEntry(cEntry) {
@@ -678,7 +690,7 @@ function addTupleToSummaryBucket(bucket, tuple, fileIdx) {
   bucket.c++;
   if (isUserBit) bucket.u++;
   else bucket.a++;
-  bucket.w += words;
+  bucket.w += Number.isFinite(words) ? words : 0;
 
   if (dayKey) {
     let dEntry = bucket.days[dayKey];
@@ -837,6 +849,7 @@ async function buildCharacterSummary(liveChats, filesMetaMap, tuplesByFileId, fi
  */
 function isCrossDeviceFileMetaUnchanged(chat, cachedMeta) {
   if (!cachedMeta || cachedMeta.ver !== CACHE_SCHEMA_VER) return false;
+  if (typeof cachedMeta.w !== 'number' || !Number.isFinite(cachedMeta.w)) return false;
   const curCross = computeCrossPlatformFileSig(chat);
   if (cachedMeta.crossSig && cachedMeta.crossSig === curCross) return true;
   const curItems = parseChatItemsCount(chat?.chat_items);
@@ -1049,11 +1062,14 @@ export async function scanCharacterIncremental(avatar, charName, liveChatsInput 
     const hitFileCache = Boolean(
       cachedMeta &&
       cachedMeta.ver === CACHE_SCHEMA_VER &&
+      typeof cachedMeta.w === 'number' &&
+      Number.isFinite(cachedMeta.w) &&
       (cachedMeta.sig === sig || (cachedMeta.crossSig && cachedMeta.crossSig === fCrossSig)) &&
       cachedLocal &&
       cachedLocal.ver === CACHE_SCHEMA_VER &&
       (cachedLocal.sig === sig || (cachedLocal.crossSig && cachedLocal.crossSig === fCrossSig)) &&
-      Array.isArray(cachedLocal.tuples)
+      Array.isArray(cachedLocal.tuples) &&
+      cachedLocal.tuples.every(t => Array.isArray(t) && typeof t[2] === 'number' && Number.isFinite(t[2]))
     );
 
     if (hitFileCache) {
@@ -2231,4 +2247,364 @@ export async function scanAllForCalendar(options = {}) {
 
   listenerSlot.promise = runPromise;
   return runPromise;
+}
+
+// ============================================================================
+// 单人「相伴足迹」快照、按需秒级单角色建库、「时光拾音」台词轻采样与「今日相逢」候选池
+// ============================================================================
+
+/**
+ * 从同步缓存读取单角色完整相伴档案（0 网络请求，0ms 直出）
+ */
+export function getCharacterProfileFromCache(avatar) {
+  if (!avatar) return null;
+  const settings = getSettings();
+  const charObj = findCharObjByAvatar(avatar);
+  const cacheChars = getSyncCache().chars || {};
+  const charCache = cacheChars[avatar] || null;
+  const archRec = getArchive().chars?.[avatar] || null;
+  const charName = charObj?.name || charCache?.name || archRec?.name || avatar.replace(/\.png$/i, '');
+  const isDeletedChar = !charObj;
+  const archivedChats = settings.showDeletedChats ? getArchivedChatsForAvatar(avatar) : [];
+  const summary = isUsableSummary(charCache?.summary) ? charCache.summary : null;
+
+  if (summary) {
+    const base = composeFinalCharacterResult(avatar, charName, summary, [], archivedChats, charCache, false);
+    const modeBucket = pickModeFromSummary(summary, settings) || { c: 0, u: 0, a: 0, w: 0, bytes: 0, days: {} };
+    const fileNames = Array.isArray(summary.fileNames) ? summary.fileNames : [];
+    const activeDaysList = [];
+
+    for (const [dayKey, arr] of Object.entries(modeBucket.days || {})) {
+      if (!Array.isArray(arr)) continue;
+      const u = arr[0] || 0;
+      const a = arr[1] || 0;
+      const total = u + a;
+      if (total <= 0) continue;
+      const files = (arr[4] || []).map(idx => fileNames[idx]).filter(Boolean);
+      activeDaysList.push({
+        dayKey,
+        user: u,
+        char: a,
+        total,
+        first: arr[2] >= 0 && arr[2] <= 2400 ? arr[2] : -1,
+        last: arr[3] >= 0 && arr[3] <= 2400 ? arr[3] : -1,
+        files,
+      });
+    }
+    activeDaysList.sort((x, y) => x.dayKey.localeCompare(y.dayKey));
+
+    return {
+      ...base,
+      avatarUrl: isDeletedChar ? '' : getCharacterAvatarUrlByFile(avatar),
+      charMessageCount: Math.max(0, (base.messageCount || 0) - (base.userMessageCount || 0)),
+      activeDaysList,
+      activeDaysCount: activeDaysList.length,
+      hasValidSummary: true,
+      needsSingleScan: false,
+      isDeletedChar,
+    };
+  }
+
+  // 若仅有排行榜轻量快照 lbSnap 或已删角色账本（尚未建立按日 summary）
+  const lbEntry = charObj
+    ? buildSingleCharLeaderboardEntry(charObj, charCache, settings)
+    : null;
+
+  let fallbackMsgs = lbEntry?.messages || 0;
+  let fallbackDays = lbEntry?.days || 0;
+  let fallbackBytes = lbEntry?.sizeRaw || 0;
+  let fallbackFirst = lbEntry?.firstTimeRaw || (charCache?.et ? new Date(charCache.et) : null);
+
+  if (isDeletedChar && archivedChats.length > 0) {
+    const arch = calcArchivedContribution(archivedChats, [], charCache, isDedupEnabled(settings));
+    fallbackMsgs = arch.msgs;
+    fallbackBytes = arch.bytes;
+    if (archRec?.fm) fallbackFirst = new Date(archRec.fm);
+    fallbackDays = fallbackFirst ? calcCompanionshipDays(fallbackFirst) : 0;
+  }
+
+  return {
+    avatar,
+    name: charName,
+    avatarUrl: isDeletedChar ? '' : getCharacterAvatarUrlByFile(avatar),
+    messageCount: fallbackMsgs,
+    userMessageCount: Math.floor(fallbackMsgs / 2),
+    charMessageCount: Math.ceil(fallbackMsgs / 2),
+    wordCount: 0,
+    firstTime: fallbackFirst,
+    days: fallbackDays,
+    totalSizeBytes: fallbackBytes,
+    formattedSize: formatBytes(fallbackBytes),
+    chatFilesCount: charCache?.lbSnap?.fileCount || archivedChats.length || 0,
+    advanced: null,
+    activeDaysList: [],
+    activeDaysCount: 0,
+    hasValidSummary: false,
+    needsSingleScan: !isDeletedChar && !isValidEmptyEntry(charCache),
+    isDeletedChar,
+  };
+}
+
+/**
+ * 按需为单个角色即时补建完整按日足迹（单存档角色通常 <0.15s 完成，不扫全库）
+ */
+export async function ensureSingleCharacterIndexed(avatar, onFileProgress = null) {
+  if (!avatar) return null;
+  await ensureLocalCacheMirrorHydrated();
+  const all = getAllCharacters();
+  const charIndex = all.findIndex(c => c && c.avatar === avatar);
+  if (charIndex < 0) {
+    return getCharacterProfileFromCache(avatar);
+  }
+  const charObj = all[charIndex];
+  await scanCharacterIncremental(avatar, charObj.name || avatar.replace(/\.png$/i, ''), null, {
+    charIndex,
+    onFileProgress,
+    autoFlushStorage: true,
+  });
+  return getCharacterProfileFromCache(avatar);
+}
+
+// 纯内存临时台词池（最多保留最近查看的 4 位角色，零持久化体积，绝不写入 TT-Sync 或 IndexedDB）
+const volatileQuotePoolCache = new Map();
+
+/**
+ * 按需轻取单个角色的往日真实对白片段（供「时光拾音 · 换一句回忆」使用，0 AI 调用、0 存储负担）
+ */
+export async function sampleCharacterMemorableQuotes(avatar, preferredFileIds = []) {
+  if (!avatar) return [];
+  if (volatileQuotePoolCache.has(avatar)) {
+    const cached = volatileQuotePoolCache.get(avatar);
+    if (Array.isArray(cached) && cached.length > 0) return cached;
+  }
+
+  const all = getAllCharacters();
+  const charIndex = all.findIndex(c => c && c.avatar === avatar);
+  if (charIndex < 0) return [];
+  const charObj = all[charIndex];
+  const charName = charObj.name || avatar.replace(/\.png$/i, '');
+
+  let rawChats = [];
+  try {
+    rawChats = await fetchCharacterChatsList(avatar, charIndex);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(rawChats) || rawChats.length === 0) return [];
+
+  const MAX_QUOTE_SAMPLE_BYTES = 18 * 1024 * 1024;
+  const withMeta = rawChats
+    .map(c => ({
+      chat: c,
+      fileId: stripExt(c.file_name),
+      bytes: parseFileSizeToBytes(c.file_size),
+      items: parseChatItemsCount(c.chat_items),
+    }))
+    .filter(x => x.fileId && (x.items > 1 || x.bytes > 1024));
+
+  if (withMeta.length === 0) return [];
+
+  const prefSet = new Set((preferredFileIds || []).map(f => stripExt(f)).filter(Boolean));
+  const picked = [];
+  for (const item of withMeta) {
+    if (prefSet.has(item.fileId) && item.bytes <= MAX_QUOTE_SAMPLE_BYTES) {
+      picked.push(item);
+      if (picked.length >= 2) break;
+    }
+  }
+  if (picked.length === 0) {
+    const reasonable = withMeta
+      .filter(x => x.bytes <= MAX_QUOTE_SAMPLE_BYTES)
+      .sort((a, b) => b.items - a.items || b.bytes - a.bytes);
+    if (reasonable.length > 0) {
+      picked.push(reasonable[0]);
+      if (reasonable.length > 1) picked.push(reasonable[reasonable.length - 1]);
+    } else {
+      const smallest = withMeta.slice().sort((a, b) => a.bytes - b.bytes)[0];
+      if (smallest) picked.push(smallest);
+    }
+  }
+
+  const candidates = [];
+  const seenQuoteSet = new Set();
+  const maybeYield = createTimeSlicer(12);
+
+  for (const target of picked) {
+    let lines = [];
+    try {
+      lines = await fetchChatMessages(avatar, charName, target.fileId, null, 20000);
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(lines) || lines.length === 0) continue;
+
+    // 若楼层极多，均匀抽样最多 360 层（兼顾开头初遇、中段与近期深夜）
+    const totalLen = lines.length;
+    const step = totalLen > 380 ? Math.max(1, Math.floor(totalLen / 340)) : 1;
+
+    for (let i = 0; i < totalLen; i += step) {
+      if ((i & 127) === 127) await maybeYield();
+      const m = lines[i];
+      if (!m || typeof m !== 'object' || m.chat_metadata !== undefined) continue;
+      // 跳过第 0 层固定角色卡开场白（保留真正发生互动后的台词；若整档只有寥寥几层则放宽）
+      if (i <= 1 && !m.is_user && totalLen > 6) continue;
+
+      const rawText = typeof m.mes === 'string' ? m.mes : '';
+      if (!rawText || rawText.length < 10) continue;
+
+      const cleaned = stripStoryTextForQuote(rawText);
+      if (!cleaned || cleaned.length < 10) continue;
+
+      const isUser = Boolean(m.is_user);
+      const dt = parseTavernDate(m.send_date || m.create_date || '');
+      const validDt = dt && dt.getTime() >= MIN_VALID_TIMESTAMP ? dt : null;
+      const dayKey = validDt ? toDayKey(validDt) : '';
+      const hhmm = validDt ? toHHMM(validDt) : -1;
+      const dateStr = validDt ? formatDateTimeCN(validDt) : '';
+      const isLateNight = hhmm >= 0 && (hhmm < 530 || hhmm >= 2330);
+
+      // 优先提取中文双引号 “...” 或 「...」 内的真实对白
+      const extractedSnippets = [];
+      const quoteRegex = /[“「]([^”」\n]{11,74})[”」]/g;
+      let qMatch;
+      while ((qMatch = quoteRegex.exec(cleaned)) !== null) {
+        const q = qMatch[1].replace(/\s+/g, ' ').trim();
+        if (q.length >= 11 && q.length <= 74) {
+          extractedSnippets.push({ text: q, isQuoted: true });
+          if (extractedSnippets.length >= 2) break;
+        }
+      }
+
+      // 若是用户主动发送的真心话且未加引号，也允许提取单句完整自然话语
+      if (extractedSnippets.length === 0 && isUser) {
+        const singleLine = cleaned
+          .split(/\n+/)
+          .map(s => s.replace(/^\*+|\*+$/g, '').trim())
+          .find(s => s.length >= 12 && s.length <= 68 && !/^[\[(（【<]/.test(s) && !/[={};<>]{2,}/.test(s));
+        if (singleLine) {
+          extractedSnippets.push({ text: singleLine, isQuoted: false });
+        }
+      }
+
+      for (const snip of extractedSnippets) {
+        if (/[{}<>[\]|]{2,}|https?:\/\/|StatusPlace|tableEdit|OOC/i.test(snip.text)) continue;
+        const normKey = snip.text.slice(0, 28);
+        if (seenQuoteSet.has(normKey)) continue;
+        seenQuoteSet.add(normKey);
+
+        let score = snip.isQuoted ? 20 : 12;
+        if (isLateNight) score += 14;
+        if (isUser) score += 6;
+        if (/[？?！!……~]/.test(snip.text)) score += 7;
+        if (snip.text.length >= 16 && snip.text.length <= 52) score += 8;
+
+        candidates.push({
+          text: snip.text,
+          isUser,
+          speaker: isUser ? '你' : charName,
+          dayKey,
+          hhmm,
+          isLateNight,
+          dateStr,
+          fileId: target.fileId,
+          score,
+        });
+      }
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  const topPool = candidates.slice(0, 36);
+
+  if (topPool.length > 0) {
+    if (volatileQuotePoolCache.size >= 4) {
+      const oldestKey = volatileQuotePoolCache.keys().next().value;
+      volatileQuotePoolCache.delete(oldestKey);
+    }
+    volatileQuotePoolCache.set(avatar, topPool);
+  }
+  return topPool;
+}
+
+/**
+ * 构建「今日相逢」全部在世角色候选池（0 网络请求，直接结合酒馆角色元数据与已有同步缓存）
+ */
+export function getAllCharactersSerendipityPool() {
+  const settings = getSettings();
+  const useDedup = isDedupEnabled(settings);
+  const allChars = getAllCharacters().filter(c => c && c.avatar);
+  const cacheChars = getSyncCache().chars || {};
+  const nowMs = Date.now();
+  const todayKey = toDayKey(new Date());
+
+  return allChars.map(char => {
+    const avatar = char.avatar;
+    const name = char.name || avatar.replace(/\.png$/i, '');
+    const cEntry = cacheChars[avatar] || null;
+    const summary = isUsableSummary(cEntry?.summary) ? cEntry.summary : null;
+    const modeBucket = summary ? pickModeFromSummary(summary, settings) : null;
+
+    let messages = 0;
+    let activeDaysCount = 0;
+    let lastDayKey = '';
+    let firstMeetMs = summary?.et || cEntry?.et || null;
+    let latestFileId = stripExt(char.chat || '');
+
+    if (modeBucket) {
+      messages = modeBucket.c || 0;
+      const dKeys = Object.keys(modeBucket.days || {}).filter(k => {
+        const arr = modeBucket.days[k];
+        return Array.isArray(arr) && ((arr[0] || 0) + (arr[1] || 0)) > 0;
+      }).sort();
+      activeDaysCount = dKeys.length;
+      if (dKeys.length > 0) {
+        lastDayKey = dKeys[dKeys.length - 1];
+      }
+      if (!latestFileId && Array.isArray(summary.fileNames) && summary.fileNames.length > 0) {
+        latestFileId = summary.fileNames[0];
+      }
+    } else if (isValidV3LbSnap(cEntry?.lbSnap)) {
+      const snap = useDedup ? (cEntry.lbSnap.dedup || cEntry.lbSnap.raw) : cEntry.lbSnap.raw;
+      messages = snap?.m || 0;
+      if (!firstMeetMs && snap?.et) firstMeetMs = snap.et;
+    } else {
+      // 尚未扫描过该角色时，用酒馆原生字段判断是否从未聊过
+      const chatSize = Number(char.chat_size) || 0;
+      const dateLastChat = Number(char.date_last_chat) || 0;
+      if (dateLastChat > MIN_VALID_TIMESTAMP && chatSize > 800) {
+        messages = Math.max(2, Math.round(chatSize / 1800));
+      }
+    }
+
+    // 计算距离上次聊天过去了多少天
+    let lastChatMs = Number(char.date_last_chat) || 0;
+    if (lastDayKey) {
+      const parsedLast = new Date(`${lastDayKey}T12:00:00`).getTime();
+      if (!Number.isNaN(parsedLast) && parsedLast > lastChatMs) {
+        lastChatMs = parsedLast;
+      }
+    }
+    let daysSinceLastChat = null;
+    if (lastDayKey === todayKey) {
+      daysSinceLastChat = 0;
+    } else if (lastChatMs > MIN_VALID_TIMESTAMP) {
+      daysSinceLastChat = Math.max(0, Math.floor((nowMs - lastChatMs) / 86400000));
+    }
+
+    const companionshipDays = firstMeetMs ? calcCompanionshipDays(new Date(firstMeetMs)) : 0;
+    const neverChatted = messages <= 1 && (!Number(char.date_last_chat) || Number(char.chat_size || 0) <= 900);
+
+    return {
+      avatar,
+      name,
+      avatarUrl: getCharacterAvatarUrlByFile(avatar),
+      messages: neverChatted ? 0 : messages,
+      activeDaysCount,
+      companionshipDays,
+      daysSinceLastChat,
+      lastDayKey,
+      latestFileId,
+      neverChatted,
+    };
+  });
 }

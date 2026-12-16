@@ -106,6 +106,30 @@
   margin-top: 2px;
 }
 
+#cas-cal .cas-cal-back-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--cas-cal-border) !important;
+  background-color: var(--cas-cal-card) !important;
+  color: var(--cas-cal-text) !important;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+#cas-cal .cas-cal-back-btn:hover {
+  border-color: var(--cas-cal-accent) !important;
+  color: var(--cas-cal-accent-text) !important;
+  background-color: var(--cas-cal-card-hover) !important;
+}
+
 #cas-cal .cas-cal-header-actions {
   display: flex;
   align-items: center;
@@ -126,8 +150,9 @@
   font-size: 12.5px;
   font-weight: 600;
   height: 32px;
-  padding: 0 13px;
+  padding: 0 12px;
   border-radius: 10px;
+  white-space: nowrap;
   cursor: pointer;
   transition: all 0.16s ease;
 }
@@ -581,16 +606,28 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 8px;
+  padding: 3.5px 8.5px;
   border-radius: 7px;
-  background: var(--char-bg, var(--cas-cal-accent-soft));
-  border: 1px solid var(--char-border, var(--cas-cal-border));
-  color: var(--char-color, var(--cas-cal-text));
+  background: var(--char-bg, var(--cas-cal-accent-soft)) !important;
+  border: 1px solid var(--char-border, var(--cas-cal-border)) !important;
+  color: var(--char-color, var(--cas-cal-text)) !important;
   font-size: 11.5px;
+  font-family: inherit;
+  line-height: 1.3;
+  transition: transform 0.13s ease, border-color 0.13s ease;
+}
+
+#cas-cal .cas-cal-podium-clickable {
+  cursor: pointer;
+}
+
+#cas-cal .cas-cal-podium-clickable:hover {
+  border-color: var(--cas-cal-accent) !important;
+  transform: translateY(-1px);
 }
 
 #cas-cal .cas-cal-podium-name {
-  max-width: 96px;
+  max-width: 112px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -600,6 +637,7 @@
 #cas-cal .cas-cal-podium-count {
   color: var(--cas-cal-muted);
   font-size: 11px;
+  white-space: nowrap;
 }
 
 /* 星期表头与日期网格 */
@@ -673,6 +711,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 2px;
   width: 100%;
   margin-bottom: 4px;
 }
@@ -681,18 +720,21 @@
   font-size: 12px;
   font-weight: 700;
   line-height: 1.35;
+  flex-shrink: 0;
 }
 
 #cas-cal .cas-cal-day-sum {
   font-size: 10px;
   font-weight: 600;
   color: var(--cas-cal-muted);
+  white-space: nowrap;
 }
 
 #cas-cal .cas-cal-crown-wrap {
   color: var(--cas-cal-gold);
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
 }
 
 #cas-cal .cas-cal-crown {
@@ -711,7 +753,7 @@
 #cas-cal .cas-cal-chip {
   display: flex;
   align-items: center;
-  gap: 3.5px;
+  gap: 3px;
   padding: 2px 5px;
   border-radius: 5px;
   background: var(--char-bg, var(--cas-cal-accent-soft));
@@ -722,12 +764,10 @@
   min-width: 0;
 }
 
-#cas-cal .cas-cal-chip-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--char-dot, var(--cas-cal-accent));
+#cas-cal .cas-cal-chip-medal {
   flex-shrink: 0;
+  font-size: 10px;
+  line-height: 1;
 }
 
 #cas-cal .cas-cal-chip-name {
@@ -856,6 +896,16 @@
   min-width: 0;
 }
 
+#cas-cal .cas-cal-char-jump-trigger {
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease;
+}
+
+#cas-cal .cas-cal-char-jump-trigger:hover {
+  border-color: var(--cas-cal-accent);
+  transform: scale(1.04);
+}
+
 #cas-cal .cas-cal-agenda-name {
   font-size: 13.5px;
   font-weight: 700;
@@ -863,6 +913,36 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+#cas-cal .cas-cal-agenda-name-btn {
+  border: none !important;
+  background: transparent !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  max-width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  color: var(--cas-cal-text) !important;
+  font-family: inherit;
+}
+
+#cas-cal .cas-cal-agenda-name-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#cas-cal .cas-cal-agenda-name-btn i {
+  font-size: 10px;
+  color: var(--cas-cal-muted);
+  flex-shrink: 0;
+}
+
+#cas-cal .cas-cal-agenda-name-btn:hover {
+  color: var(--cas-cal-accent-text) !important;
 }
 
 #cas-cal .cas-cal-agenda-sub {
@@ -1051,11 +1131,601 @@
   color: var(--cas-cal-muted);
 }
 
-/* 底栏 */
+/* 年度卷首语与可点击榜首 */
+#cas-cal .cas-cal-year-narrative {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background-color: var(--cas-cal-card);
+  border: 1px solid var(--cas-cal-border);
+  border-left: 3.5px solid var(--cas-cal-accent);
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--cas-cal-text);
+}
+
+#cas-cal .cas-cal-year-narrative p {
+  margin: 0;
+}
+
+#cas-cal .cas-cal-year-narrative b {
+  color: var(--cas-cal-accent-text);
+}
+
+#cas-cal .cas-cal-inline-char-link,
+#cas-cal .cas-cal-year-topchar-btn {
+  border: none !important;
+  background: transparent !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  color: var(--cas-cal-accent-text) !important;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+#cas-cal .cas-cal-year-topchar-btn {
+  font-size: 14.5px;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ========================================================================= */
+/* 单人专属「相伴足迹」视图（总览数据 + 只显示聊过日子的纵向柱状图 + 记忆签）  */
+/* ========================================================================= */
+#cas-cal .cas-fp-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#cas-cal .cas-fp-anniv-banner {
+  padding: 9px 13px;
+  border-radius: 11px;
+  background-color: var(--cas-cal-accent-soft);
+  border: 1px solid var(--cas-cal-accent);
+  color: var(--cas-cal-accent-text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+#cas-cal .cas-fp-card {
+  background-color: var(--cas-cal-card);
+  border: 1px solid var(--cas-cal-border);
+  border-radius: 14px;
+  padding: 14px;
+}
+
+#cas-cal .cas-fp-empty-box {
+  padding: 40px 16px;
+  text-align: center;
+  color: var(--cas-cal-muted);
+}
+
+#cas-cal .cas-fp-empty-box i {
+  font-size: 26px;
+  color: var(--cas-cal-accent);
+  margin-bottom: 8px;
+}
+
+#cas-cal .cas-fp-hero-top {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  margin-bottom: 13px;
+}
+
+#cas-cal .cas-fp-avatar {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 2px solid var(--cas-cal-accent);
+  flex-shrink: 0;
+}
+
+#cas-cal .cas-fp-avatar-deleted {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--cas-cal-accent-soft);
+  color: var(--cas-cal-accent-text);
+  font-size: 20px;
+}
+
+#cas-cal .cas-fp-hero-info {
+  flex: 1;
+  min-width: 0;
+}
+
+#cas-cal .cas-fp-hero-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 3px;
+}
+
+#cas-cal .cas-fp-hero-name {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--cas-cal-text);
+}
+
+#cas-cal .cas-fp-stars {
+  font-size: 12.5px;
+  letter-spacing: 1px;
+  color: var(--cas-cal-border);
+}
+
+#cas-cal .cas-fp-star.is-on {
+  color: var(--cas-cal-gold);
+}
+
+#cas-cal .cas-fp-persona-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background-color: var(--cas-cal-accent-soft);
+  color: var(--cas-cal-accent-text);
+  border: 1px solid var(--cas-cal-border);
+  white-space: nowrap;
+}
+
+#cas-cal .cas-fp-hero-quote {
+  font-size: 12px;
+  color: var(--cas-cal-accent-text);
+  margin-bottom: 3px;
+}
+
+#cas-cal .cas-fp-hero-first {
+  font-size: 11.5px;
+  color: var(--cas-cal-muted);
+}
+
+#cas-cal .cas-fp-chat-now-btn {
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 10px;
+  border: 1px solid var(--cas-cal-accent) !important;
+  background-color: var(--cas-cal-accent) !important;
+  color: #ffffff !important;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease;
+}
+
+#cas-cal .cas-fp-chat-now-btn:hover {
+  background-color: var(--cas-cal-accent-hover) !important;
+}
+
+#cas-cal .cas-fp-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+
+#cas-cal .cas-fp-metric {
+  background-color: var(--cas-cal-bg);
+  border: 1px solid var(--cas-cal-border);
+  border-radius: 11px;
+  padding: 10px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+#cas-cal .cas-fp-metric-label {
+  font-size: 11px;
+  color: var(--cas-cal-muted);
+}
+
+#cas-cal .cas-fp-metric-val {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--cas-cal-accent-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#cas-cal .cas-fp-metric-val small {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--cas-cal-muted);
+}
+
+#cas-cal .cas-fp-metric-sub {
+  font-size: 11px;
+  color: var(--cas-cal-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 区块标题 */
+#cas-cal .cas-fp-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+#cas-cal .cas-fp-section-head h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--cas-cal-text);
+}
+
+#cas-cal .cas-fp-section-sub {
+  display: block;
+  font-size: 11px;
+  color: var(--cas-cal-muted);
+  margin-top: 2px;
+}
+
+#cas-cal .cas-fp-chart-legend {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--cas-cal-accent-text);
+  background: var(--cas-cal-accent-soft);
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* 只显示聊过日子的纵向柱状图 */
+#cas-cal .cas-fp-bars-scroller {
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 6px;
+  -webkit-overflow-scrolling: touch;
+}
+
+#cas-cal .cas-fp-bars-stage {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: max-content;
+  padding: 6px 4px 2px;
+}
+
+#cas-cal .cas-fp-bars-stage.is-compact {
+  min-width: 100%;
+  justify-content: space-around;
+}
+
+#cas-cal .cas-fp-bar-col {
+  width: 44px;
+  flex: 0 0 44px;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  border-radius: 10px;
+  padding: 5px 3px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  cursor: pointer;
+  color: var(--cas-cal-text) !important;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+#cas-cal .cas-fp-bars-stage.is-compact .cas-fp-bar-col {
+  flex: 1 1 44px;
+  max-width: 74px;
+}
+
+#cas-cal .cas-fp-bar-col:hover {
+  background-color: var(--cas-cal-bg) !important;
+}
+
+#cas-cal .cas-fp-bar-col.is-selected {
+  background-color: var(--cas-cal-accent-soft) !important;
+  border-color: var(--cas-cal-accent) !important;
+}
+
+#cas-cal .cas-fp-bar-val {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--cas-cal-accent-text);
+  margin-bottom: 4px;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+#cas-cal .cas-fp-crown {
+  width: 13px;
+  height: 13px;
+  color: var(--cas-cal-gold);
+  margin-bottom: 1px;
+}
+
+#cas-cal .cas-fp-bar-track {
+  width: 22px;
+  height: 122px;
+  border-radius: 8px;
+  background-color: var(--cas-cal-bg);
+  border: 1px solid var(--cas-cal-border);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+  padding: 2px;
+}
+
+#cas-cal .cas-fp-bar-fill {
+  width: 100%;
+  border-radius: 6px;
+  background: var(--cas-cal-accent);
+  transition: height 0.24s ease;
+}
+
+#cas-cal .cas-fp-bar-col.is-peak .cas-fp-bar-fill {
+  background: linear-gradient(180deg, #f6b93b, var(--cas-cal-accent));
+}
+
+#cas-cal .cas-fp-bar-date {
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--cas-cal-text);
+  white-space: nowrap;
+}
+
+#cas-cal .cas-fp-bar-year {
+  font-size: 9.5px;
+  color: var(--cas-cal-muted);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+/* 网易云式相伴记忆签 + 时光拾音 */
+#cas-cal .cas-fp-capsules-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+#cas-cal .cas-fp-capsule {
+  background-color: var(--cas-cal-bg);
+  border: 1px solid var(--cas-cal-border);
+  border-radius: 11px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: border-color 0.14s ease;
+}
+
+#cas-cal .cas-fp-capsule:hover {
+  border-color: var(--cas-cal-accent);
+}
+
+#cas-cal .cas-fp-capsule-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+#cas-cal .cas-fp-capsule-badge {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--cas-cal-accent-text);
+}
+
+#cas-cal .cas-fp-capsule-jump {
+  padding: 2px 8px !important;
+  font-size: 10.5px !important;
+  border-radius: 6px !important;
+  white-space: nowrap;
+}
+
+#cas-cal .cas-fp-capsule-body {
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--cas-cal-text);
+}
+
+#cas-cal .cas-fp-capsule-body b {
+  color: var(--cas-cal-accent-text);
+}
+
+#cas-cal .cas-fp-quote-box {
+  margin-top: 10px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background-color: var(--cas-cal-bg);
+  border: 1px dashed var(--cas-cal-accent);
+}
+
+#cas-cal .cas-fp-quote-loading {
+  font-size: 12px;
+  color: var(--cas-cal-muted);
+}
+
+#cas-cal .cas-fp-quote-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 7px;
+}
+
+#cas-cal .cas-fp-quote-speaker {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--cas-cal-accent-text);
+}
+
+#cas-cal .cas-fp-quote-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#cas-cal .cas-fp-quote-next-btn {
+  border: 1px solid var(--cas-cal-border) !important;
+  background-color: var(--cas-cal-card) !important;
+  color: var(--cas-cal-text) !important;
+  border-radius: 7px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#cas-cal .cas-fp-quote-next-btn:hover {
+  border-color: var(--cas-cal-accent) !important;
+  color: var(--cas-cal-accent-text) !important;
+}
+
+#cas-cal .cas-fp-quote-jump-btn {
+  padding: 2px 9px !important;
+  font-size: 11px !important;
+  white-space: nowrap;
+}
+
+#cas-cal .cas-fp-quote-text {
+  margin: 0 0 6px;
+  padding: 0;
+  border: none;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.6;
+  color: var(--cas-cal-text);
+}
+
+#cas-cal .cas-fp-quote-foot {
+  font-size: 11px;
+  color: var(--cas-cal-muted);
+}
+
+/* 聊过的每一天明细列表 */
+#cas-cal .cas-fp-days-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+#cas-cal .cas-fp-day-row {
+  background-color: var(--cas-cal-bg);
+  border: 1px solid var(--cas-cal-border);
+  border-radius: 11px;
+  padding: 9px 12px;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+#cas-cal .cas-fp-day-row.is-selected {
+  border-color: var(--cas-cal-accent);
+  box-shadow: 0 0 0 1px var(--cas-cal-accent) inset;
+}
+
+#cas-cal .cas-fp-day-row-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+}
+
+#cas-cal .cas-fp-day-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--cas-cal-text);
+}
+
+#cas-cal .cas-fp-day-wk {
+  font-size: 11.5px;
+  color: var(--cas-cal-muted);
+}
+
+#cas-cal .cas-fp-tag {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+#cas-cal .cas-fp-tag.is-gold {
+  background: rgba(232, 170, 53, 0.16);
+  color: #b87e14;
+}
+
+#cas-cal .cas-fp-tag.is-night {
+  background: var(--cas-cal-accent-soft);
+  color: var(--cas-cal-accent-text);
+}
+
+#cas-cal .cas-fp-day-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--cas-cal-muted);
+  margin-top: 3px;
+}
+
+#cas-cal .cas-fp-day-total {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--cas-cal-accent-text);
+  white-space: nowrap;
+}
+
+#cas-cal .cas-fp-day-total small {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--cas-cal-muted);
+  margin-left: 2px;
+}
+
+#cas-cal .cas-fp-day-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--cas-cal-border);
+}
+
+/* 底栏：左侧精简信息自动省略，右侧「增量刷新」按钮 100% 锁定单行横排绝不变竖条 */
 #cas-cal .cas-cal-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: nowrap;
   gap: 10px;
   padding: 10px 18px;
   border-top: 1px solid var(--cas-cal-border);
@@ -1064,12 +1734,22 @@
 }
 
 #cas-cal .cas-cal-status {
+  flex: 1 1 0%;
+  width: 0;
+  min-width: 0;
   font-size: 11.5px;
   color: var(--cas-cal-muted);
-  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+#cas-cal .cas-cal-footer-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto !important;
+  flex-shrink: 0 !important;
 }
 
 #cas-cal .cas-cal-refresh-btn {
@@ -1083,8 +1763,13 @@
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  flex-shrink: 0;
+  flex: 0 0 auto !important;
+  flex-shrink: 0 !important;
+  width: auto !important;
+  white-space: nowrap !important;
+  word-break: keep-all !important;
   transition: background-color 0.15s ease;
 }
 
@@ -1097,44 +1782,28 @@
   cursor: not-allowed;
 }
 
-/* 移动端与窄屏响应式适配 */
+/* ========================================================================= */
+/* 移动端与 360px 窄屏专项响应式排版                                         */
+/* ========================================================================= */
 @media (max-width: 740px) {
   #cas-cal {
-    width: calc(var(--cas-cal-vw, 100vw) - 10px);
-    height: calc(var(--cas-cal-vh, 100vh) - 14px);
-    max-height: calc(var(--cas-cal-vh, 100vh) - 14px);
+    width: calc(var(--cas-cal-vw, 100vw) - 8px);
+    height: calc(var(--cas-cal-vh, 100vh) - 12px);
+    max-height: calc(var(--cas-cal-vh, 100vh) - 12px);
     border-radius: 14px;
-  }
-
-  #cas-cal .cas-cal-header {
-    padding: 11px 12px;
   }
 
   #cas-cal .cas-cal-subtitle {
     display: none;
   }
 
-  #cas-cal .cas-cal-toolbar {
-    padding: 8px 12px;
-  }
-
-  #cas-cal .cas-cal-scope-menu {
-    left: 0;
-    right: auto;
-  }
-
   #cas-cal .cas-cal-body {
-    padding: 10px 12px;
+    padding: 10px;
   }
 
   #cas-cal .cas-cal-month-layout {
     grid-template-columns: 1fr;
     height: auto;
-  }
-
-  #cas-cal .cas-cal-day {
-    min-height: 62px;
-    padding: 4px;
   }
 
   #cas-cal .cas-cal-chip-num {
@@ -1145,17 +1814,230 @@
     max-height: none;
   }
 
-  #cas-cal .cas-cal-year-cards {
+  #cas-cal .cas-cal-year-cards,
+  #cas-cal .cas-fp-metrics-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  #cas-cal .cas-fp-capsules-grid {
+    grid-template-columns: 1fr;
+  }
+
   #cas-cal .cas-cal-year-row {
-    grid-template-columns: 58px minmax(0, 1fr) 110px;
+    grid-template-columns: 52px minmax(0, 1fr) 98px;
     gap: 8px;
     padding: 7px 9px;
   }
+}
 
+/* 针对 <= 580px（含 360px 手机屏幕）顶栏两行舒展排布 + 7列日历格子极致显名 */
+@media (max-width: 580px) {
+  #cas-cal .cas-cal-header {
+    position: relative;
+    flex-wrap: wrap;
+    padding: 10px 10px 9px;
+    gap: 8px;
+  }
+
+  #cas-cal .cas-cal-brand {
+    width: calc(100% - 40px);
+    gap: 7px;
+  }
+
+  #cas-cal .cas-cal-brand-icon {
+    width: 28px;
+    height: 28px;
+    font-size: 14px;
+    border-radius: 8px;
+  }
+
+  #cas-cal .cas-cal-brand-titles h3 {
+    font-size: 15px;
+    white-space: nowrap;
+  }
+
+  #cas-cal #cas-cal-close {
+    position: absolute;
+    top: 9px;
+    right: 10px;
+    width: 30px;
+    height: 30px;
+  }
+
+  #cas-cal .cas-cal-header-actions {
+    width: 100%;
+  }
+
+  #cas-cal .cas-cal-seg {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    width: 100%;
+    gap: 5px;
+  }
+
+  #cas-cal .cas-cal-seg-btn {
+    width: 100%;
+    height: 30px;
+    padding: 0 4px;
+    font-size: 12px;
+    text-align: center;
+  }
+
+  /* 工具栏紧凑不挤行 */
+  #cas-cal .cas-cal-toolbar {
+    padding: 8px 10px;
+    gap: 7px;
+  }
+
+  #cas-cal .cas-cal-nav-group {
+    width: 100%;
+    justify-content: space-between;
+    gap: 4px;
+  }
+
+  #cas-cal #cas-cal-year-input {
+    width: 58px !important;
+    height: 30px !important;
+    font-size: 13px !important;
+  }
+
+  #cas-cal #cas-cal-month-input {
+    width: 40px !important;
+    height: 30px !important;
+    font-size: 13px !important;
+  }
+
+  #cas-cal .cas-cal-nav-btn,
+  #cas-cal .cas-cal-today-btn {
+    height: 30px;
+    padding: 0 9px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+
+  #cas-cal .cas-cal-filter-group {
+    width: 100%;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  #cas-cal .cas-cal-scope-wrap {
+    flex: 1 1 0%;
+    min-width: 0;
+  }
+
+  #cas-cal .cas-cal-scope-btn {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    height: 30px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
+
+  #cas-cal .cas-cal-scope-menu {
+    left: 0;
+    right: auto;
+    width: min(280px, calc(100vw - 28px));
+  }
+
+  #cas-cal .cas-cal-dedup-toggle {
+    height: 30px;
+    padding: 0 9px;
+    font-size: 12px;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  /* 360px 屏幕 7 列日历格：收起格内重复奖牌图标，全部宽度留给角色名（直接看清 2~3 个汉字） */
+  #cas-cal .cas-cal-weekdays,
+  #cas-cal .cas-cal-days-grid {
+    gap: 3px;
+  }
+
+  #cas-cal .cas-cal-day {
+    min-height: 58px;
+    padding: 3px 2.5px;
+    border-radius: 8px;
+  }
+
+  #cas-cal .cas-cal-day-top {
+    margin-bottom: 2.5px;
+  }
+
+  #cas-cal .cas-cal-day-num {
+    font-size: 10.5px;
+  }
+
+  #cas-cal .cas-cal-day-sum {
+    font-size: 8.5px;
+    letter-spacing: -0.04em;
+  }
+
+  #cas-cal .cas-cal-crown {
+    width: 11px;
+    height: 11px;
+  }
+
+  #cas-cal .cas-cal-day-chips {
+    gap: 2px;
+  }
+
+  #cas-cal .cas-cal-chip {
+    padding: 1.5px 2.5px;
+    border-radius: 4px;
+    font-size: 9.5px;
+    gap: 0;
+  }
+
+  #cas-cal .cas-cal-chip-medal {
+    display: none;
+  }
+
+  #cas-cal .cas-cal-chip-more {
+    font-size: 9px;
+    padding-left: 1px;
+  }
+
+  /* 单人相伴足迹手机端紧凑排布 */
+  #cas-cal .cas-fp-card {
+    padding: 11px;
+  }
+
+  #cas-cal .cas-fp-hero-top {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  #cas-cal .cas-fp-avatar {
+    width: 48px;
+    height: 48px;
+  }
+
+  #cas-cal .cas-fp-chat-now-btn {
+    width: 100%;
+    justify-content: center;
+    height: 32px;
+  }
+
+  #cas-cal .cas-fp-bar-col {
+    width: 38px;
+    flex: 0 0 38px;
+  }
+
+  #cas-cal .cas-fp-bar-track {
+    width: 18px;
+    height: 104px;
+  }
+
+  /* 底栏紧凑保按钮横排 */
   #cas-cal .cas-cal-footer {
-    padding: 8px 12px;
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  #cas-cal .cas-cal-refresh-btn {
+    padding: 5px 10px;
+    font-size: 11.5px;
   }
 }

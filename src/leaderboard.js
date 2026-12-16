@@ -74,7 +74,7 @@ export function renderGlobalLeaderboardList(dataList, tab, preserveScroll = fals
       : `<img class="cas-rank-avatar" src="${escapeHtml(stat.avatar)}" onerror="this.src='../img/char-default.png'" />`;
 
     return `
-      <div class="cas-rank-item ${topClass}">
+      <div class="cas-rank-item cas-rank-item-clickable ${topClass}" data-avatar-key="${escapeHtml(stat.avatarKey || '')}" data-deleted="${stat.deleted ? '1' : '0'}" title="点击查看「${escapeHtml(stat.name)}」的相伴足迹">
         <div class="cas-rank-number">${index + 1}</div>
         ${avatarHtml}
         <div class="cas-rank-info">
@@ -82,6 +82,7 @@ export function renderGlobalLeaderboardList(dataList, tab, preserveScroll = fals
           <div class="cas-rank-desc">${descHtml}</div>
         </div>
         <div class="cas-rank-value">${valueHtml}</div>
+        <i class="fa-solid fa-chevron-right cas-rank-chevron" aria-hidden="true"></i>
       </div>
     `;
   });
@@ -323,7 +324,7 @@ export async function generateGlobalShareImage(dataList, tab) {
 /**
  * 绑定全局排行榜弹窗交互事件
  */
-export function bindGlobalLeaderboardEvents(showPreviewCallback, onSettingsSync = null) {
+export function bindGlobalLeaderboardEvents(showPreviewCallback, onSettingsSync = null, onSelectCharacter = null) {
   const $ = window.jQuery;
 
   function getActiveTab() {
@@ -543,6 +544,35 @@ export function bindGlobalLeaderboardEvents(showPreviewCallback, onSettingsSync 
     } finally {
       $btn.removeClass('loading').css('opacity', '');
     }
+  });
+
+  // 点击排行榜任意角色行 -> 直达该角色单人「相伴足迹」，支持一键返回原滚动位置
+  function reopenLeaderboardAtSavedState(savedTab, savedScroll) {
+    syncHostThemeVars();
+    syncDedupCheckboxUI();
+    const $modal = $('#cas-global-modal');
+    $('.cas-tab').removeClass('active');
+    $(`.cas-tab[data-tab="${savedTab || 'messages'}"]`).addClass('active');
+    $modal.addClass('cas-modal-visible').show();
+    $('body').addClass('cas-no-scroll');
+
+    const latestData = getCachedLeaderboardInstant();
+    $modal.data('tempStatsData', latestData);
+    renderGlobalLeaderboardList(latestData, savedTab || 'messages', false);
+    requestAnimationFrame(() => {
+      $('#cas-global-list').scrollTop(savedScroll || 0);
+    });
+  }
+
+  $('#cas-global-modal').on('click', '.cas-rank-item-clickable', function () {
+    const avatarKey = $(this).attr('data-avatar-key');
+    if (!avatarKey || typeof onSelectCharacter !== 'function') return;
+    const savedTab = getActiveTab();
+    const savedScroll = $('#cas-global-list').scrollTop() || 0;
+    closeGlobalModal();
+    onSelectCharacter(avatarKey, () => {
+      reopenLeaderboardAtSavedState(savedTab, savedScroll);
+    });
   });
 
   $('#cas-global-close').on('click', closeGlobalModal);

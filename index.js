@@ -61,6 +61,10 @@ import {
   openCompanionCalendar,
   syncQuickCalendarLauncher,
 } from './src/calendar.js';
+import {
+  openSerendipityModal,
+  syncQuickSerendipityLauncher,
+} from './src/serendipity.js';
 
 (function initCompanionAssistant() {
   if (window.companion_assistant_loaded) return;
@@ -139,13 +143,9 @@ import {
     $('#cas-show-deleted').prop('checked', Boolean(s.showDeletedChats));
     $('#cas-quick-cal-toggle').prop('checked', Boolean(s.showQuickCalendarBtn));
 
-    // 主面板右上角去重状态小徽章
-    const $badge = $('#cas-dedup-badge');
-    if (dedupOn) {
-      $badge.text('去重').show();
-    } else {
-      $badge.hide();
-    }
+    // 主面板右上角可勾选「去重」胶囊开关
+    $('#cas-panel-dedup-chk').prop('checked', dedupOn);
+    $('#cas-panel-dedup-pill').toggleClass('is-checked', dedupOn);
 
     // 原版迁移行提示
     $('#cas-migrate-legacy-row').toggle(hasLegacyDataAvailable());
@@ -153,10 +153,30 @@ import {
     // 更新已删除记录条数角标
     refreshArchiveCountBadge();
 
-    // 同步魔法棒快捷菜单中的「陪伴日历」入口
+    // 同步魔法棒快捷菜单中的「陪伴日历」与「今日相逢」入口
     syncQuickCalendarLauncher(() => {
       syncSettingsToUI();
       updateStatsUI();
+    });
+    syncQuickSerendipityLauncher((targetAvatar) => {
+      openCharacterFootprint(targetAvatar);
+    });
+  }
+
+  /**
+   * 直接打开指定角色的单人「相伴足迹」视图（供陪伴排行、今日相逢等跨模块跳转调用）
+   */
+  function openCharacterFootprint(targetAvatar, onBack = null, backLabel = '') {
+    if (!targetAvatar) return;
+    openCompanionCalendar({
+      targetAvatar,
+      initialView: 'footprint',
+      onBack,
+      backLabel,
+      onSettingsSync: () => {
+        syncSettingsToUI();
+        updateStatsUI();
+      },
     });
   }
 
@@ -414,8 +434,14 @@ import {
   function bindAllUIEvents() {
     const $ = window.jQuery;
 
-    // 1. 面板手动刷新按钮
+    // 1. 面板手动刷新按钮 & 主面板顶栏「去重」直接勾选切换
     $('#cas-refresh').on('click', () => {
+      updateStatsUI();
+    });
+
+    $('#cas-panel-dedup-chk').on('change', function () {
+      updateSettings({ dedupEnabled: $(this).is(':checked') });
+      syncSettingsToUI();
       updateStatsUI();
     });
 
@@ -616,7 +642,7 @@ import {
     // 初始化自定义调色器系统
     initColorPickerSystem(() => regenerateCurrentStylePreview(''));
 
-    // 6. 陪伴日历按钮
+    // 6. 陪伴日历与「今日相逢」按钮
     $('#cas-open-calendar').on('click', () => {
       openCompanionCalendar({
         onSettingsSync: () => {
@@ -626,7 +652,15 @@ import {
       });
     });
 
-    // 7. 全局陪伴排行榜（支持弹窗内去重开关与主面板双向联动）
+    $('#cas-open-serendipity').on('click', () => {
+      openSerendipityModal({
+        onOpenFootprint: (targetAvatar) => {
+          openCharacterFootprint(targetAvatar);
+        },
+      });
+    });
+
+    // 7. 全局陪伴排行榜（支持弹窗内去重开关联动 + 点击任意角色直达单人「相伴足迹」并原位返回）
     bindGlobalLeaderboardEvents(
       (dataUrl, filename, isGlobal) => {
         showPreviewModal(dataUrl, filename, isGlobal);
@@ -634,6 +668,9 @@ import {
       () => {
         syncSettingsToUI();
         updateStatsUI();
+      },
+      (avatarKey, reopenLeaderboard) => {
+        openCharacterFootprint(avatarKey, reopenLeaderboard, '返回排行');
       }
     );
 
@@ -671,6 +708,9 @@ import {
       syncQuickCalendarLauncher(() => {
         syncSettingsToUI();
         updateStatsUI();
+      });
+      syncQuickSerendipityLauncher((targetAvatar) => {
+        openCharacterFootprint(targetAvatar);
       });
     });
 
@@ -906,6 +946,9 @@ import {
         syncQuickCalendarLauncher(() => {
           syncSettingsToUI();
           updateStatsUI();
+        });
+        syncQuickSerendipityLauncher((targetAvatar) => {
+          openCharacterFootprint(targetAvatar);
         });
       }, 1500);
 

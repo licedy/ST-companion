@@ -45,7 +45,7 @@ export function hash53(str, seed = 0) {
  * 零数组分配高速中英日韩字数统计（比 String.match(/.../g) 快 8~12 倍，彻底消除百万级短字符串 GC 卡顿）
  */
 export function countWordsFast(text) {
-  if (!text) return 0;
+  if (!text) return { words: 0, nonSpaceLen: 0 };
   const len = text.length;
   let count = 0;
   let inLatinWord = false;
@@ -169,9 +169,33 @@ export function analyzeMessageForScan(isUser, rawMessage) {
 
   return {
     rawHash,
-    words,
+    words: Number.isFinite(words) ? words : 0,
     isShort: nonSpaceLen <= 8,
   };
+}
+
+/**
+ * 清洗消息中的思维链/元数据/HTML/代码块，供单人「时光拾音」按需提取纯净剧情对白（不写入任何持久化缓存）
+ */
+export function stripStoryTextForQuote(rawMessage) {
+  if (!rawMessage || typeof rawMessage !== 'string') return '';
+  let text = stripVolatileNonStoryBlocks(rawMessage);
+  // 剥离代码块、行内图片与酒馆宏占位
+  text = text
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\{\{[^}]*\}\}/g, ' ');
+  if (text.indexOf('<') !== -1) {
+    text = text.replace(/<[^>]*>/g, ' ');
+  }
+  return text
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&quot;/gi, '"')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/\r\n/g, '\n')
+    .trim();
 }
 
 /**
@@ -188,7 +212,7 @@ export function cleanAndCountMessage(rawMessage) {
   }
 
   const { words } = countWordsFast(text);
-  return { words, cleaned: text };
+  return { words: Number.isFinite(words) ? words : 0, cleaned: text };
 }
 
 /**

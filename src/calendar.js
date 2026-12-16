@@ -792,7 +792,7 @@ function renderMonthView() {
       <button type="button" class="${classes}" data-day-key="${dayKey}">
         <div class="cas-cal-day-top">
           <span class="cas-cal-day-num">${dayNum}</span>
-          ${isBusiest ? `<span class="cas-cal-crown-wrap" title="本月聊得最嗨的一天（${dayTotal} 楼）">${CROWN_SVG}</span>` : (dayTotal > 0 ? `<span class="cas-cal-day-sum">${dayTotal}楼</span>` : '')}
+          ${isBusiest ? `<span class="cas-cal-crown-wrap" title="本月聊得最嗨的一天（${dayTotal} 楼）">${CROWN_SVG}</span>` : (dayTotal > 0 ? `<span class="cas-cal-day-sum">${dayTotal}<span class="cas-cal-day-sum-unit">楼</span></span>` : '')}
         </div>
         <div class="cas-cal-day-chips">
           ${visibleChips}
@@ -1348,7 +1348,14 @@ function bindCalendarDialogEvents(dlg) {
         fpSec.querySelectorAll('.cas-fp-bar-col.is-selected, .cas-fp-day-row.is-selected').forEach(el => el.classList.remove('is-selected'));
         const targetBar = fpSec.querySelector(`.cas-fp-bar-col[data-fp-day="${key}"]`);
         const targetRow = fpSec.querySelector(`.cas-fp-day-row[data-fp-row="${key}"]`);
-        if (targetBar) targetBar.classList.add('is-selected');
+        if (targetBar) {
+          targetBar.classList.add('is-selected');
+          const scroller = fpSec.querySelector('#cas-fp-bars-scroller');
+          if (scroller && !fpDayEl.closest('.cas-fp-bar-col')) {
+            const targetLeft = targetBar.offsetLeft - scroller.clientWidth / 2 + targetBar.clientWidth / 2;
+            scroller.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+          }
+        }
         if (targetRow) {
           targetRow.classList.add('is-selected');
           if (!fpDayEl.closest('.cas-fp-day-row')) {

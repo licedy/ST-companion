@@ -177,16 +177,29 @@ export function ensureLocalCacheMirrorHydrated() {
 
       for (const [avatar, mEntry] of Object.entries(mirrorChars)) {
         if (!avatar || !mEntry || typeof mEntry !== 'object') continue;
+        const mHasFiniteSummary = Boolean(
+          mEntry.summary?.ver === CACHE_SCHEMA_VER &&
+          typeof mEntry.summary?.raw?.w === 'number' &&
+          Number.isFinite(mEntry.summary.raw.w) &&
+          typeof mEntry.summary?.dedup?.w === 'number' &&
+          Number.isFinite(mEntry.summary.dedup.w)
+        );
         const mHasValid =
-          mEntry.summary?.ver === CACHE_SCHEMA_VER ||
+          mHasFiniteSummary ||
           mEntry.lbSnap?.ver === CACHE_SCHEMA_VER ||
           (mEntry.empty === true && mEntry.ver === CACHE_SCHEMA_VER);
         if (!mHasValid) continue;
 
         const cur = targetChars[avatar];
-        const curHasSummary = cur?.summary?.ver === CACHE_SCHEMA_VER;
+        const curHasSummary = Boolean(
+          cur?.summary?.ver === CACHE_SCHEMA_VER &&
+          typeof cur.summary?.raw?.w === 'number' &&
+          Number.isFinite(cur.summary.raw.w) &&
+          typeof cur.summary?.dedup?.w === 'number' &&
+          Number.isFinite(cur.summary.dedup.w)
+        );
         const curHasEmpty = cur?.empty === true && cur?.ver === CACHE_SCHEMA_VER;
-        const mHasSummary = mEntry.summary?.ver === CACHE_SCHEMA_VER;
+        const mHasSummary = mHasFiniteSummary;
 
         // 若 settings.json 中已有跨端同步来的有效 summary/empty，仅在本地镜像时间戳明确更新时才覆盖，确保电脑<->手机同步数据 100% 优先保留
         if (!cur || (!curHasSummary && !curHasEmpty && mHasSummary)) {
@@ -693,7 +706,21 @@ export function mergeImportedBackup(data) {
           curCache.files[fId] = fSnap;
         }
       }
-      if (incCache.summary?.ver === CACHE_SCHEMA_VER && (!curCache.summary || curCache.summary.ver !== CACHE_SCHEMA_VER || incNewer)) {
+      const incSummaryValid = Boolean(
+        incCache.summary?.ver === CACHE_SCHEMA_VER &&
+        typeof incCache.summary?.raw?.w === 'number' &&
+        Number.isFinite(incCache.summary.raw.w) &&
+        typeof incCache.summary?.dedup?.w === 'number' &&
+        Number.isFinite(incCache.summary.dedup.w)
+      );
+      const curSummaryValid = Boolean(
+        curCache.summary?.ver === CACHE_SCHEMA_VER &&
+        typeof curCache.summary?.raw?.w === 'number' &&
+        Number.isFinite(curCache.summary.raw.w) &&
+        typeof curCache.summary?.dedup?.w === 'number' &&
+        Number.isFinite(curCache.summary.dedup.w)
+      );
+      if (incSummaryValid && (!curSummaryValid || incNewer)) {
         curCache.summary = incCache.summary;
         curCache.ver = CACHE_SCHEMA_VER;
         curCache.empty = false;

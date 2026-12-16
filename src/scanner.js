@@ -384,7 +384,7 @@ function buildMetadataFallbackFileRecord(chatObj, charCache) {
     ? metaItems
     : (fileBytes > 512 ? Math.max(1, Math.round(fileBytes / 2048)) : 0);
 
-  const ratio = charCache?.wordRatio || 32.5;
+  const ratio = (Number.isFinite(charCache?.wordRatio) && charCache.wordRatio > 0) ? charCache.wordRatio : 32.5;
   const totalWords = estCount > 0 ? Math.round((fileBytes / 1024) * ratio) : 0;
   const avgWords = estCount > 0 ? Math.floor(totalWords / estCount) : 0;
   const remainderWords = estCount > 0 ? (totalWords - avgWords * estCount) : 0;
@@ -1248,7 +1248,7 @@ function composeFinalCharacterResult(avatar, charName, summary, liveChats, archi
     archivedBytes = arch.bytes;
   }
 
-  const ratio = charCache?.wordRatio || 32.5;
+  const ratio = (Number.isFinite(charCache?.wordRatio) && charCache.wordRatio > 0) ? charCache.wordRatio : 32.5;
   const archivedWords = Math.round((archivedBytes / 1024) * ratio);
 
   const maxSingle = (Array.isArray(liveChats) && liveChats.length > 0)
@@ -1259,7 +1259,8 @@ function composeFinalCharacterResult(avatar, charName, summary, liveChats, archi
     : modeBucket.c;
 
   const totalMessages = liveCount + archivedMsgs;
-  const totalWords = modeBucket.w + archivedWords;
+  const safeModeWords = (typeof modeBucket.w === 'number' && Number.isFinite(modeBucket.w)) ? modeBucket.w : 0;
+  const totalWords = safeModeWords + archivedWords;
   const totalSizeBytes = modeBucket.bytes + archivedBytes;
 
   const hasRealInteraction = totalMessages > 1 || modeBucket.u > 0 || totalSizeBytes > 5 * 1024;
@@ -2592,7 +2593,17 @@ export function getAllCharactersSerendipityPool() {
     }
 
     const companionshipDays = firstMeetMs ? calcCompanionshipDays(new Date(firstMeetMs)) : 0;
-    const neverChatted = messages <= 1 && (!Number(char.date_last_chat) || Number(char.chat_size || 0) <= 900);
+    let neverChatted = false;
+    if (isValidEmptyEntry(cEntry)) {
+      neverChatted = true;
+    } else if (modeBucket) {
+      neverChatted = (modeBucket.c || 0) <= 1 && (modeBucket.u || 0) === 0;
+    } else if (isValidV3LbSnap(cEntry?.lbSnap)) {
+      const snap = useDedup ? (cEntry.lbSnap.dedup || cEntry.lbSnap.raw) : cEntry.lbSnap.raw;
+      neverChatted = !Boolean(snap?.active) && (snap?.m || 0) <= 1;
+    } else {
+      neverChatted = messages <= 1 && (!Number(char.date_last_chat) || Number(char.chat_size || 0) <= 900);
+    }
 
     return {
       avatar,

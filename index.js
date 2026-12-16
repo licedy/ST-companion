@@ -158,8 +158,8 @@ import {
       syncSettingsToUI();
       updateStatsUI();
     });
-    syncQuickSerendipityLauncher((targetAvatar) => {
-      openCharacterFootprint(targetAvatar);
+    syncQuickSerendipityLauncher((targetAvatar, onBack, backLabel) => {
+      openCharacterFootprint(targetAvatar, onBack, backLabel);
     });
   }
 
@@ -654,8 +654,8 @@ import {
 
     $('#cas-open-serendipity').on('click', () => {
       openSerendipityModal({
-        onOpenFootprint: (targetAvatar) => {
-          openCharacterFootprint(targetAvatar);
+        onOpenFootprint: (targetAvatar, onBack, backLabel) => {
+          openCharacterFootprint(targetAvatar, onBack, backLabel);
         },
       });
     });
@@ -709,8 +709,8 @@ import {
         syncSettingsToUI();
         updateStatsUI();
       });
-      syncQuickSerendipityLauncher((targetAvatar) => {
-        openCharacterFootprint(targetAvatar);
+      syncQuickSerendipityLauncher((targetAvatar, onBack, backLabel) => {
+        openCharacterFootprint(targetAvatar, onBack, backLabel);
       });
     });
 
@@ -947,8 +947,8 @@ import {
           syncSettingsToUI();
           updateStatsUI();
         });
-        syncQuickSerendipityLauncher((targetAvatar) => {
-          openCharacterFootprint(targetAvatar);
+        syncQuickSerendipityLauncher((targetAvatar, onBack, backLabel) => {
+          openCharacterFootprint(targetAvatar, onBack, backLabel);
         });
       }, 1500);
 

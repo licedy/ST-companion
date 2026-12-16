@@ -69,8 +69,8 @@ function composeEncounterCopy(item, mode) {
     };
   }
 
-  // 2. 久未重逢（距上次聊天 >= 10 天）
-  if (gap !== null && gap >= 10) {
+  // 2. 久未重逢（距上次聊天 >= 7 天）
+  if (gap !== null && gap >= 7) {
     const reasons = [
       `距离你们上一次说话已经过去 ${gap} 天了。那 ${msgs} 句旧回忆还停在原地，今天去敲敲门，告诉「${name}」你回来了吧。`,
       `一晃 ${gap} 天没见了，还记得上次和「${name}」聊到哪一幕吗？久别重逢的第一句话，一定很让人心动。`,
@@ -360,7 +360,9 @@ function ensureSerendipityDialog() {
     const picked = serendipityState.picked;
     if (!picked || typeof externalOpenFootprintCb !== 'function') return;
     closeDlg();
-    externalOpenFootprintCb(picked.avatar);
+    externalOpenFootprintCb(picked.avatar, () => {
+      openSerendipityModal({ keepCurrent: true });
+    }, '返回相逢');
   });
 
   dlg.querySelector('#cas-seren-go').addEventListener('click', async () => {
@@ -397,7 +399,9 @@ export function openSerendipityModal(options = {}) {
   }
   syncHostThemeVars();
   const dlg = ensureSerendipityDialog();
-  drawNextCharacter();
+  if (!options.keepCurrent || !serendipityState.picked) {
+    drawNextCharacter();
+  }
   renderSerendipityDialog();
   if (!dlg.open) {
     dlg.showModal();

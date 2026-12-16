@@ -1974,6 +1974,10 @@
     letter-spacing: -0.04em;
   }
 
+  #cas-cal .cas-cal-day-sum-unit {
+    display: none;
+  }
+
   #cas-cal .cas-cal-crown {
     width: 11px;
     height: 11px;

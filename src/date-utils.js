@@ -275,13 +275,19 @@ export function toHHMM(date) {
  * 将紧凑整数 HHMM 或毫秒时间戳格式化为 "HH:mm"
  */
 export function formatHHMM(val) {
-  if (typeof val === 'number' && val <= 2400 && val >= 0) {
-    const h = Math.floor(val / 100);
-    const m = val % 100;
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  if (val === null || val === undefined || val === '') return '';
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val) || val < 0) return '';
+    if (val <= 2359) {
+      const h = Math.floor(val / 100);
+      const m = val % 100;
+      if (h > 23 || m > 59) return '';
+      return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    }
+    if (val < 1e9) return '';
   }
-  const d = new Date(val);
-  if (!Number.isFinite(d.getTime())) return '--:--';
+  const d = val instanceof Date ? val : new Date(val);
+  if (!Number.isFinite(d.getTime())) return '';
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 }
 

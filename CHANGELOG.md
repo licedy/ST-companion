@@ -4,6 +4,14 @@
 
 ---
 
+## [2.2.1] - 2026-12-16
+
+### 文档与声明补充
+- 在 `README.md`、`manifest.json` 与 `preview/index.html` 中补充**个人自用与跨设备同步说明**（非商用、无公开分发计划）及原作者来源署名（`Junejulyz/chat-companion-stats` 与 `ichiko00/tavern-calendar`）。
+- 同步更新 `README.md` 功能清单与插件版本号至 `v2.2.1`。
+
+---
+
 ## [2.2.0] - 2026-12-16
 
 ### 新增与体验升级

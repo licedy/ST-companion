@@ -2047,3 +2047,256 @@ body.cas-no-scroll {
     min-width: 140px;
   }
 }
+
+.cas-setting-btns-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+/* ========================================================================= */
+/* 每日首次打开酒馆 · 轻量温馨悬浮问候卡（百搭简约、非模态不锁操作）             */
+/* ========================================================================= */
+.cas-daily-greeting {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translate(-50%, -18px) scale(0.985);
+  opacity: 0;
+  z-index: 21400;
+  width: min(392px, calc(100vw - 20px));
+  background-color: var(--cas-card-bg);
+  color: var(--cas-text);
+  border: 1px solid var(--cas-border);
+  border-radius: 18px;
+  padding: 13px 14px 12px;
+  box-shadow: 0 12px 32px rgba(28, 22, 26, 0.16), 0 2px 8px rgba(28, 22, 26, 0.06);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-sizing: border-box;
+  transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.26s ease;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+
+.cas-daily-greeting * {
+  box-sizing: border-box;
+}
+
+.cas-daily-greeting.is-visible {
+  transform: translate(-50%, 0) scale(1);
+  opacity: 1;
+}
+
+.cas-daily-greeting.is-swapping .cas-dg-top {
+  animation: casFadeIn 0.22s ease-out;
+}
+
+.cas-dg-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+}
+
+.cas-dg-avatar-box {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  padding: 2.5px;
+  background-color: var(--cas-accent-soft);
+  border: 1.5px solid var(--cas-border);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.cas-dg-avatar {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+}
+
+.cas-dg-avatar-dot {
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  background-color: var(--cas-card-bg);
+  border: 1px solid var(--cas-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10.5px;
+  line-height: 1;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.08);
+}
+
+.cas-dg-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.cas-dg-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.cas-dg-kicker {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--cas-accent-text);
+  letter-spacing: 0.01em;
+}
+
+.cas-dg-pill {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--cas-muted);
+  background-color: var(--cas-accent-soft);
+  border-radius: 999px;
+  padding: 1px 7px;
+  line-height: 1.45;
+}
+
+.cas-dg-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--cas-text);
+  line-height: 1.25;
+  margin-bottom: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cas-dg-bubble {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--cas-text);
+  background-color: var(--cas-modal-bg);
+  border: 1px solid var(--cas-border);
+  border-radius: 4px 12px 12px 12px;
+  padding: 7px 10px;
+}
+
+.cas-dg-close {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none !important;
+  background: transparent !important;
+  color: var(--cas-muted) !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  cursor: pointer;
+  flex-shrink: 0;
+  margin: -2px -4px 0 0;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.cas-dg-close:hover {
+  background-color: var(--cas-accent-soft) !important;
+  color: var(--cas-text) !important;
+}
+
+.cas-dg-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+.cas-dg-btn {
+  height: 31px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+
+.cas-dg-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.cas-dg-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.cas-dg-btn-primary {
+  flex: 1;
+  border: 1px solid var(--cas-accent) !important;
+  background-color: var(--cas-accent) !important;
+  color: #ffffff !important;
+}
+
+.cas-dg-btn-primary:hover:not(:disabled) {
+  background-color: var(--cas-accent-hover) !important;
+}
+
+.cas-dg-btn-soft {
+  flex-shrink: 0;
+  border: 1px solid var(--cas-border) !important;
+  background-color: var(--cas-modal-bg) !important;
+  color: var(--cas-text) !important;
+}
+
+.cas-dg-btn-soft:hover {
+  border-color: var(--cas-accent) !important;
+  color: var(--cas-accent-text) !important;
+}
+
+@media (max-width: 400px) {
+  .cas-daily-greeting {
+    top: 10px;
+    width: calc(100vw - 16px);
+    padding: 11px 11px 10px;
+    border-radius: 16px;
+  }
+  .cas-dg-top {
+    gap: 9px;
+  }
+  .cas-dg-avatar-box {
+    width: 42px;
+    height: 42px;
+  }
+  .cas-dg-avatar-dot {
+    width: 17px;
+    height: 17px;
+    font-size: 9.5px;
+  }
+  .cas-dg-name {
+    font-size: 14px;
+    margin-bottom: 5px;
+  }
+  .cas-dg-bubble {
+    font-size: 12px;
+    padding: 6px 9px;
+  }
+  .cas-dg-actions {
+    gap: 5px;
+    margin-top: 9px;
+  }
+  .cas-dg-btn {
+    height: 30px;
+    padding: 0 9px;
+    font-size: 11.5px;
+    gap: 4px;
+  }
+}

@@ -3,7 +3,7 @@
 export const EXTENSION_KEY = 'companion_assistant';
 export const LEGACY_EXTENSION_KEY = 'chat-companion-stats';
 export const PLUGIN_DISPLAY_NAME = '陪伴助手';
-export const PLUGIN_VERSION = '2.2.1';
+export const PLUGIN_VERSION = '2.3.0';
 
 export const BACKUP_TYPE = 'companion-assistant-backup';
 export const LEGACY_BACKUP_TYPE = 'chat-companion-stats-backup';
@@ -23,6 +23,7 @@ export const DEFAULT_SETTINGS = {
   // 存档与入口配置
   showDeletedChats: false,      // 统计已删除的聊天记录
   showQuickCalendarBtn: true,   // 在输入框旁扩展快捷菜单显示「陪伴日历」
+  dailyGreetingEnabled: true,   // 每天首次打开酒馆时弹出轻量问候浮卡
 
   // 卡片样式与配色偏好（存入 extension_settings 实现电脑/手机跨端同步）
   shareStyle: 'modern-light',

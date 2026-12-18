@@ -65,6 +65,11 @@ import {
   openSerendipityModal,
   syncQuickSerendipityLauncher,
 } from './src/serendipity.js';
+import {
+  maybeShowDailyGreeting,
+  openDailyGreeting,
+  dismissDailyGreeting,
+} from './src/daily-greeting.js';
 
 (function initCompanionAssistant() {
   if (window.companion_assistant_loaded) return;
@@ -142,6 +147,7 @@ import {
     $('#cas-dedup-enabled').prop('checked', dedupOn);
     $('#cas-show-deleted').prop('checked', Boolean(s.showDeletedChats));
     $('#cas-quick-cal-toggle').prop('checked', Boolean(s.showQuickCalendarBtn));
+    $('#cas-daily-greeting-toggle').prop('checked', s.dailyGreetingEnabled !== false);
 
     // 主面板右上角可勾选「去重」胶囊开关
     $('#cas-panel-dedup-chk').prop('checked', dedupOn);
@@ -714,6 +720,23 @@ import {
       });
     });
 
+    $('#cas-daily-greeting-toggle').on('change', function () {
+      const enabled = $(this).is(':checked');
+      updateSettings({ dailyGreetingEnabled: enabled });
+      if (!enabled) dismissDailyGreeting();
+    });
+
+    $('#cas-daily-greeting-preview').on('click', () => {
+      closeSettingsModal();
+      openDailyGreeting({
+        force: true,
+        markSeen: false,
+        onOpenFootprint: (targetAvatar, onBack, backLabel) => {
+          openCharacterFootprint(targetAvatar, onBack, backLabel);
+        },
+      });
+    });
+
     // 9. 数据备份导出 / 导入 / 原版迁移 / 重置缓存
     $('#cas-export-data').on('click', async () => {
       const payload = buildBackupPayload();
@@ -954,6 +977,13 @@ import {
 
       // 初始刷新当前角色统计
       scheduleStatsUpdate(250);
+
+      // 每天首次打开酒馆时，轻柔弹出角色打招呼浮卡（不遮挡操作）
+      maybeShowDailyGreeting({
+        onOpenFootprint: (targetAvatar, onBack, backLabel) => {
+          openCharacterFootprint(targetAvatar, onBack, backLabel);
+        },
+      });
     } catch (err) {
       console.error('[CompanionAssistant] Initialization failed:', err);
     }

@@ -185,7 +185,7 @@ function drawNextCharacter() {
 /**
  * 在进入角色聊天界面后，在顶部轻柔展示一句「相逢进场寄语」（点击可立即收起，6.5 秒后自动柔和淡出，不挡输入框）
  */
-function showArrivalWhisperBanner(item, arrivalLine) {
+export function showArrivalWhisperBanner(item, arrivalLine) {
   const prev = document.getElementById('cas-arrival-whisper');
   if (prev) prev.remove();
 

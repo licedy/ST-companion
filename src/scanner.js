@@ -2613,6 +2613,7 @@ export function getAllCharactersSerendipityPool() {
       activeDaysCount,
       companionshipDays,
       daysSinceLastChat,
+      firstMeetMs: firstMeetMs || null,
       lastDayKey,
       latestFileId,
       neverChatted,

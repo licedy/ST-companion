@@ -46,6 +46,7 @@ const CROWN_SVG = `<svg class="cas-cal-crown" viewBox="0 0 24 24" aria-hidden="t
 let dialogEl = null;
 let viewportCleanup = null;
 let externalOnSettingsSync = null;
+let externalOnOpenGallery = null;
 
 // 日历视图内部状态
 const calState = {
@@ -326,6 +327,9 @@ function ensureCalendarDialog() {
             <button type="button" class="cas-cal-seg-btn active" data-cal-view="month">月历回看</button>
             <button type="button" class="cas-cal-seg-btn" data-cal-view="year">全年回看</button>
           </div>
+          <button type="button" id="cas-cal-gallery-btn" class="cas-cal-icon-btn" title="打开时光画廊（周/月/年主角展示）" aria-label="打开时光画廊">
+            <i class="fa-regular fa-images"></i>
+          </button>
           <button type="button" id="cas-cal-close" class="cas-cal-icon-btn" title="关闭日历" aria-label="关闭">
             <i class="fa-solid fa-xmark"></i>
           </button>
@@ -974,6 +978,13 @@ function renderYearView() {
     <div class="cas-cal-year-chart">
       ${rowsHtml}
     </div>
+    <div class="cas-cal-year-gallery-row">
+      <button type="button" class="cas-cal-year-gallery-btn" data-open-gallery="1">
+        <i class="fa-regular fa-images"></i>
+        <span>打开时光画廊 · 查看 ${year} 每月 / 每周 / 历年主角展示</span>
+        <i class="fa-solid fa-arrow-right"></i>
+      </button>
+    </div>
     <div class="cas-cal-year-tip">点击任意月份可切回该月日历 · 点击榜首角色可看 Ta 的相伴足迹</div>
   `;
 }
@@ -1084,6 +1095,32 @@ function bindCalendarDialogEvents(dlg) {
   };
 
   dlg.querySelector('#cas-cal-close').addEventListener('click', closeDialog);
+
+  const jumpToGalleryFromCalendar = () => {
+    if (typeof externalOnOpenGallery !== 'function') return;
+    const snap = {
+      view: calState.view,
+      scopeAvatar: calState.scopeAvatar,
+      year: calState.year,
+      month: calState.month,
+      selectedDay: calState.selectedDay,
+    };
+    closeDialog();
+    externalOnOpenGallery(snap.year, () => {
+      calState.view = snap.view;
+      calState.scopeAvatar = snap.scopeAvatar;
+      calState.year = snap.year;
+      calState.month = snap.month;
+      calState.selectedDay = snap.selectedDay;
+      openCompanionCalendar({
+        initialView: snap.view,
+        keepPrevScope: true,
+        skipAutoLocate: true,
+      });
+    });
+  };
+
+  dlg.querySelector('#cas-cal-gallery-btn')?.addEventListener('click', jumpToGalleryFromCalendar);
 
   // 顶栏左上角「← 返回」按钮：优先退回日历内部上一视角，否则退回外部来源（如陪伴排行原滚动位置）
   dlg.querySelector('#cas-cal-back-btn').addEventListener('click', () => {
@@ -1285,8 +1322,14 @@ function bindCalendarDialogEvents(dlg) {
     cancelScopedScan('calendar');
   });
 
-  // 代理点击：全界面角色跳转 / 相伴足迹柱状图联动 / 时光拾音换一句 / 选择日期 / 点击存档一键跳转
+  // 代理点击：全界面角色跳转 / 打开时光画廊 / 相伴足迹柱状图联动 / 时光拾音换一句 / 选择日期 / 点击存档一键跳转
   dlg.querySelector('#cas-cal-body').addEventListener('click', async (e) => {
+    const openGalleryEl = e.target.closest('[data-open-gallery]');
+    if (openGalleryEl) {
+      jumpToGalleryFromCalendar();
+      return;
+    }
+
     const jumpBtn = e.target.closest('.cas-cal-jump-btn');
     if (jumpBtn) {
       if (calState.jumping) return;
@@ -1405,6 +1448,9 @@ export async function openCompanionCalendar(options = {}) {
   if (options.onSettingsSync) {
     externalOnSettingsSync = options.onSettingsSync;
   }
+  if (typeof options.onOpenGallery === 'function') {
+    externalOnOpenGallery = options.onOpenGallery;
+  }
 
   syncHostThemeVars();
   const dlg = ensureCalendarDialog();
@@ -1436,7 +1482,7 @@ export async function openCompanionCalendar(options = {}) {
 
   await ensureLocalCacheMirrorHydrated();
   calState.lastStatusText = '';
-  reloadCalendarFromSyncCache(true);
+  reloadCalendarFromSyncCache(!options.skipAutoLocate);
   renderCalendarUI();
 
   if (!dlg.open) {
@@ -1463,9 +1509,12 @@ export async function openCompanionCalendar(options = {}) {
 /**
  * 在酒馆输入栏左侧魔法棒快捷菜单 (#extensionsMenu) 挂载或更新「陪伴日历」入口
  */
-export function syncQuickCalendarLauncher(onSettingsSync = null) {
+export function syncQuickCalendarLauncher(onSettingsSync = null, onOpenGallery = null) {
   if (onSettingsSync) {
     externalOnSettingsSync = onSettingsSync;
+  }
+  if (typeof onOpenGallery === 'function') {
+    externalOnOpenGallery = onOpenGallery;
   }
   const show = Boolean(getSettings().showQuickCalendarBtn);
   const existing = document.getElementById('cas-cal-launch');

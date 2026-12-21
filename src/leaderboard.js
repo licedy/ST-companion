@@ -333,7 +333,7 @@ export async function generateGlobalShareImage(dataList, tab) {
 /**
  * 绑定全局排行榜弹窗交互事件
  */
-export function bindGlobalLeaderboardEvents(showPreviewCallback, onSettingsSync = null, onSelectCharacter = null) {
+export function bindGlobalLeaderboardEvents(showPreviewCallback, onSettingsSync = null, onSelectCharacter = null, onOpenGallery = null) {
   const $ = window.jQuery;
 
   function getActiveTab() {
@@ -580,6 +580,16 @@ export function bindGlobalLeaderboardEvents(showPreviewCallback, onSettingsSync 
     const savedScroll = $('#cas-global-list').scrollTop() || 0;
     closeGlobalModal();
     onSelectCharacter(avatarKey, () => {
+      reopenLeaderboardAtSavedState(savedTab, savedScroll);
+    });
+  });
+
+  $('#cas-global-modal').on('click', '#cas-global-gallery-btn', function () {
+    if (typeof onOpenGallery !== 'function') return;
+    const savedTab = getActiveTab();
+    const savedScroll = $('#cas-global-list').scrollTop() || 0;
+    closeGlobalModal();
+    onOpenGallery(() => {
       reopenLeaderboardAtSavedState(savedTab, savedScroll);
     });
   });

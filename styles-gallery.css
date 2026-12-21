@@ -1,0 +1,1046 @@
+/* 时光画廊（周 / 月 / 年主角展陈馆）独立样式表
+ * 作用域严格隔离于 #cas-gallery，自动同步酒馆浅色/深色主题变量，无胶囊堆砌、无黑框简陋感，原生适配 360px 窄屏手机
+ */
+
+#cas-gallery {
+  --cas-gal-bg: var(--cas-modal-bg, #f4eff2);
+  --cas-gal-card: var(--cas-card-bg, #ffffff);
+  --cas-gal-card-hover: var(--cas-card-hover, #faf6f8);
+  --cas-gal-input: var(--cas-input-bg, #ffffff);
+  --cas-gal-border: var(--cas-border, #e6dfe3);
+  --cas-gal-text: var(--cas-text, #332e31);
+  --cas-gal-muted: var(--cas-muted, rgba(58, 50, 55, 0.58));
+  --cas-gal-accent: var(--cas-accent, #cf94ae);
+  --cas-gal-accent-hover: var(--cas-accent-hover, #c2829e);
+  --cas-gal-accent-text: var(--cas-accent-text, #b06787);
+  --cas-gal-accent-soft: var(--cas-accent-soft, rgba(207, 148, 174, 0.15));
+
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--cas-gal-border);
+  border-radius: 18px;
+  background-color: var(--cas-gal-bg) !important;
+  color: var(--cas-gal-text) !important;
+  width: min(940px, calc(var(--cas-gal-vw, 100vw) - 20px));
+  max-width: 940px;
+  height: min(780px, calc(var(--cas-gal-vh, 100vh) - 24px));
+  max-height: calc(var(--cas-gal-vh, 100vh) - 24px);
+  box-shadow: var(--cas-shadow, 0 22px 58px rgba(32, 24, 29, 0.24));
+  overflow: hidden;
+  z-index: 21100;
+  text-shadow: none !important;
+  font-family: "Plus Jakarta Sans", "LXGW Neo XiHei", "PingFang SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+#cas-gallery:not([open]) {
+  display: none !important;
+}
+
+#cas-gallery::backdrop {
+  background: rgba(22, 18, 21, 0.52);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+#cas-gallery *,
+#cas-gallery *::before,
+#cas-gallery *::after {
+  box-sizing: border-box;
+  text-shadow: none !important;
+}
+
+#cas-gallery .cas-gal-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background-color: var(--cas-gal-bg);
+  overflow: hidden;
+}
+
+/* 顶栏：左品牌与返回 · 右导出海报与关闭 */
+#cas-gallery .cas-gal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px 12px;
+  border-bottom: 1px solid var(--cas-gal-border);
+  background-color: var(--cas-gal-bg);
+  flex-shrink: 0;
+}
+
+#cas-gallery .cas-gal-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+#cas-gallery .cas-gal-back-btn {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid var(--cas-gal-border) !important;
+  background-color: var(--cas-gal-card) !important;
+  color: var(--cas-gal-text) !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease;
+}
+
+#cas-gallery .cas-gal-back-btn:hover {
+  border-color: var(--cas-gal-accent) !important;
+  color: var(--cas-gal-accent-text) !important;
+}
+
+#cas-gallery .cas-gal-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--cas-gal-text) !important;
+  white-space: nowrap;
+}
+
+#cas-gallery .cas-gal-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+#cas-gallery .cas-gal-export-btn {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--cas-gal-accent) !important;
+  background-color: var(--cas-gal-accent) !important;
+  color: #ffffff !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 0.16s ease, opacity 0.16s ease;
+}
+
+#cas-gallery .cas-gal-export-btn:hover:not(:disabled) {
+  background-color: var(--cas-gal-accent-hover) !important;
+}
+
+#cas-gallery .cas-gal-export-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+#cas-gallery .cas-gal-close-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--cas-gal-border) !important;
+  background-color: var(--cas-gal-card) !important;
+  color: var(--cas-gal-text) !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: border-color 0.16s ease, color 0.16s ease;
+}
+
+#cas-gallery .cas-gal-close-btn:hover {
+  border-color: var(--cas-gal-accent) !important;
+  color: var(--cas-gal-accent-text) !important;
+}
+
+/* 控制栏：维度分段（每月主角 / 每周主角 / 历年主角）+ 年份切换 + 去重联动 */
+#cas-gallery .cas-gal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--cas-gal-border);
+  background-color: var(--cas-gal-bg);
+  flex-shrink: 0;
+}
+
+#cas-gallery .cas-gal-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 11px;
+  background-color: var(--cas-gal-card);
+  border: 1px solid var(--cas-gal-border);
+}
+
+#cas-gallery .cas-gal-seg-btn {
+  height: 30px;
+  padding: 0 13px;
+  border-radius: 8px;
+  border: none !important;
+  background: transparent !important;
+  color: var(--cas-gal-muted) !important;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+#cas-gallery .cas-gal-seg-btn:hover {
+  color: var(--cas-gal-text) !important;
+}
+
+#cas-gallery .cas-gal-seg-btn.is-active {
+  background-color: var(--cas-gal-accent) !important;
+  color: #ffffff !important;
+}
+
+#cas-gallery .cas-gal-controls-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+#cas-gallery .cas-gal-year-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 4px;
+  border-radius: 10px;
+  background-color: var(--cas-gal-card);
+  border: 1px solid var(--cas-gal-border);
+}
+
+#cas-gallery .cas-gal-year-step {
+  width: 26px;
+  height: 24px;
+  border-radius: 7px;
+  border: none !important;
+  background: transparent !important;
+  color: var(--cas-gal-text) !important;
+  font-size: 15px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+#cas-gallery .cas-gal-year-step:hover:not(:disabled) {
+  background-color: var(--cas-gal-accent-soft) !important;
+}
+
+#cas-gallery .cas-gal-year-step:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+
+#cas-gallery .cas-gal-year-label {
+  font-size: 13px;
+  font-weight: 700;
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#cas-gallery .cas-gal-order-btn {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--cas-gal-border) !important;
+  background-color: var(--cas-gal-card) !important;
+  color: var(--cas-gal-text) !important;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+#cas-gallery .cas-gal-order-btn:hover {
+  border-color: var(--cas-gal-accent) !important;
+}
+
+#cas-gallery .cas-gal-dedup-label {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--cas-gal-border);
+  background-color: var(--cas-gal-card);
+  color: var(--cas-gal-text);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+
+#cas-gallery .cas-gal-dedup-label input {
+  margin: 0;
+  accent-color: var(--cas-gal-accent);
+}
+
+/* 后台索引静默进度条 */
+#cas-gallery .cas-gal-sync-bar {
+  padding: 7px 18px;
+  background-color: var(--cas-gal-accent-soft);
+  border-bottom: 1px solid var(--cas-gal-border);
+  font-size: 12px;
+  color: var(--cas-gal-accent-text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+/* 画廊主滚动展区 */
+#cas-gallery .cas-gal-stage {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 18px 22px;
+}
+
+#cas-gallery .cas-gal-stage::-webkit-scrollbar {
+  width: 6px;
+}
+
+#cas-gallery .cas-gal-stage::-webkit-scrollbar-thumb {
+  background-color: var(--cas-gal-border);
+  border-radius: 10px;
+}
+
+/* 通用肖像容器与零破图首字底板 */
+#cas-gallery .cas-gal-media {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--cas-gal-accent-soft);
+}
+
+#cas-gallery .cas-gal-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+#cas-gallery .cas-gal-monogram {
+  position: absolute;
+  inset: 0;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(145deg, var(--cas-gal-accent-soft), var(--cas-gal-card));
+  color: var(--cas-gal-accent-text);
+  font-size: 26px;
+  font-weight: 700;
+}
+
+/* ========================================================================= */
+/* 1. 「每月主角」视图：顶部年度焦点展卡 + 十二月度肖像画廊                  */
+/* ========================================================================= */
+#cas-gallery .cas-gal-hero {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+  padding: 16px;
+  margin-bottom: 16px;
+  border-radius: 16px;
+  background-color: var(--cas-gal-card);
+  border: 1px solid var(--cas-gal-border);
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+#cas-gallery .cas-gal-hero:hover {
+  border-color: var(--cas-gal-accent);
+}
+
+#cas-gallery .cas-gal-hero:hover .cas-gal-media img {
+  transform: scale(1.03);
+}
+
+#cas-gallery .cas-gal-hero-portrait {
+  width: 84px;
+  min-height: 108px;
+  border-radius: 11px;
+  overflow: hidden;
+  border: 1px solid var(--cas-gal-border);
+  flex-shrink: 0;
+}
+
+#cas-gallery .cas-gal-hero-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+#cas-gallery .cas-gal-kicker {
+  font-size: 12px;
+  color: var(--cas-gal-muted);
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 4px;
+}
+
+#cas-gallery .cas-gal-hero-name-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+#cas-gallery .cas-gal-hero-name {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--cas-gal-text);
+  text-wrap: balance;
+}
+
+#cas-gallery .cas-gal-hero-jump {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cas-gal-accent-text);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+#cas-gallery .cas-gal-hero-copy {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.58;
+  color: var(--cas-gal-text);
+  opacity: 0.88;
+}
+
+/* 十二月度肖像网格：桌面 4×3 · 平板 3×4 · 手机(360px) 2×6 竖幅画卡 */
+#cas-gallery .cas-gal-month-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+#cas-gallery .cas-gal-mcard {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--cas-gal-border);
+  background-color: var(--cas-gal-card);
+}
+
+#cas-gallery .cas-gal-mcard.has-protagonist {
+  cursor: pointer;
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.18s ease;
+}
+
+#cas-gallery .cas-gal-mcard.has-protagonist:hover {
+  transform: translateY(-2px);
+  border-color: var(--cas-gal-accent);
+}
+
+#cas-gallery .cas-gal-mcard.has-protagonist:hover .cas-gal-media img {
+  transform: scale(1.035);
+}
+
+/* 肖像顶部与底部柔和遮罩（保证任意亮色/暗色头像上文字都满足 4.5:1 对比度） */
+#cas-gallery .cas-gal-mcard-scrim-top {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 36%;
+  background: linear-gradient(180deg, rgba(16, 13, 16, 0.62) 0%, rgba(16, 13, 16, 0) 100%);
+  pointer-events: none;
+}
+
+#cas-gallery .cas-gal-mcard-scrim-bottom {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 58%;
+  background: linear-gradient(180deg, rgba(16, 13, 16, 0) 0%, rgba(16, 13, 16, 0.64) 52%, rgba(16, 13, 16, 0.9) 100%);
+  pointer-events: none;
+}
+
+#cas-gallery .cas-gal-mcard-head {
+  position: absolute;
+  top: 10px;
+  left: 11px;
+  right: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  z-index: 2;
+  pointer-events: none;
+}
+
+#cas-gallery .cas-gal-mcard-month {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.94);
+  font-variant-numeric: tabular-nums;
+}
+
+#cas-gallery .cas-gal-mcard-peak {
+  color: #ffd978;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+#cas-gallery .cas-gal-mcard-peak svg {
+  width: 13px;
+  height: 13px;
+}
+
+#cas-gallery .cas-gal-mcard-foot {
+  position: absolute;
+  left: 11px;
+  right: 11px;
+  bottom: 10px;
+  z-index: 2;
+  color: #ffffff;
+  pointer-events: none;
+}
+
+#cas-gallery .cas-gal-mcard-name {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 3px;
+}
+
+#cas-gallery .cas-gal-mcard-meta {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.86);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#cas-gallery .cas-gal-mcard-runners {
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.66);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 空白/未至月份：温润纸感留白画框（拒绝生硬黑框） */
+#cas-gallery .cas-gal-mcard.is-empty {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 11px;
+  background-color: var(--cas-gal-card);
+}
+
+#cas-gallery .cas-gal-mcard.is-empty::after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border-radius: 9px;
+  border: 1px dashed var(--cas-gal-border);
+  pointer-events: none;
+}
+
+#cas-gallery .cas-gal-empty-month {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cas-gal-muted);
+  font-variant-numeric: tabular-nums;
+  position: relative;
+  z-index: 1;
+}
+
+#cas-gallery .cas-gal-empty-center {
+  text-align: center;
+  margin: auto 0;
+  position: relative;
+  z-index: 1;
+}
+
+#cas-gallery .cas-gal-empty-ornament {
+  display: block;
+  font-size: 13px;
+  color: var(--cas-gal-border);
+  margin-bottom: 4px;
+}
+
+#cas-gallery .cas-gal-empty-label {
+  font-size: 12px;
+  color: var(--cas-gal-muted);
+  letter-spacing: 0.06em;
+}
+
+/* 底部选填画册寄语（仅导出海报时附于底部，留空则海报不显示寄语框） */
+#cas-gallery .cas-gal-epigraph-bar {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--cas-gal-border);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+#cas-gallery .cas-gal-epigraph-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cas-gal-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+#cas-gallery .cas-gal-epigraph-input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--cas-gal-border) !important;
+  background-color: var(--cas-gal-input) !important;
+  color: var(--cas-gal-text) !important;
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+#cas-gallery .cas-gal-epigraph-input:focus {
+  border-color: var(--cas-gal-accent) !important;
+}
+
+/* ========================================================================= */
+/* 2. 「每周主角」视图：活跃周陪伴流转展列                                   */
+/* ========================================================================= */
+#cas-gallery .cas-gal-section-lead {
+  font-size: 12.5px;
+  color: var(--cas-gal-muted);
+  margin-bottom: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+#cas-gallery .cas-gal-section-lead b {
+  color: var(--cas-gal-text);
+  font-weight: 700;
+}
+
+#cas-gallery .cas-gal-week-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+#cas-gallery .cas-gal-wcard {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 12px 13px;
+  border-radius: 14px;
+  background-color: var(--cas-gal-card);
+  border: 1px solid var(--cas-gal-border);
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+#cas-gallery .cas-gal-wcard:hover {
+  border-color: var(--cas-gal-accent);
+  transform: translateY(-1px);
+}
+
+#cas-gallery .cas-gal-wcard:hover .cas-gal-media img {
+  transform: scale(1.04);
+}
+
+#cas-gallery .cas-gal-wcard-portrait {
+  width: 58px;
+  height: 76px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid var(--cas-gal-border);
+  flex-shrink: 0;
+}
+
+#cas-gallery .cas-gal-wcard-body {
+  flex: 1;
+  min-width: 0;
+}
+
+#cas-gallery .cas-gal-wcard-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--cas-gal-muted);
+  font-variant-numeric: tabular-nums;
+  margin-bottom: 3px;
+}
+
+#cas-gallery .cas-gal-wcard-week {
+  font-weight: 600;
+  color: var(--cas-gal-accent-text);
+  white-space: nowrap;
+}
+
+#cas-gallery .cas-gal-wcard-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--cas-gal-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 3px;
+}
+
+#cas-gallery .cas-gal-wcard-meta {
+  font-size: 12px;
+  color: var(--cas-gal-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#cas-gallery .cas-gal-wcard-bar {
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background-color: var(--cas-gal-border);
+  margin-top: 7px;
+  overflow: hidden;
+}
+
+#cas-gallery .cas-gal-wcard-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: var(--cas-gal-accent);
+}
+
+/* ========================================================================= */
+/* 3. 「历年主角」视图：年度纪年主展卡与同行角色席                           */
+/* ========================================================================= */
+#cas-gallery .cas-gal-year-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+#cas-gallery .cas-gal-ycard {
+  border-radius: 16px;
+  background-color: var(--cas-gal-card);
+  border: 1px solid var(--cas-gal-border);
+  padding: 18px;
+}
+
+#cas-gallery .cas-gal-ycard-main {
+  display: flex;
+  align-items: stretch;
+  gap: 18px;
+  cursor: pointer;
+}
+
+#cas-gallery .cas-gal-ycard-main:hover .cas-gal-media img {
+  transform: scale(1.03);
+}
+
+#cas-gallery .cas-gal-ycard-portrait {
+  width: 108px;
+  min-height: 142px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--cas-gal-border);
+  flex-shrink: 0;
+}
+
+#cas-gallery .cas-gal-ycard-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+#cas-gallery .cas-gal-ycard-yearline {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+#cas-gallery .cas-gal-ycard-year {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--cas-gal-accent-text);
+  font-variant-numeric: tabular-nums;
+}
+
+#cas-gallery .cas-gal-ycard-totals {
+  font-size: 12px;
+  color: var(--cas-gal-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+#cas-gallery .cas-gal-ycard-name {
+  margin: 2px 0 6px;
+  font-size: 21px;
+  font-weight: 700;
+  color: var(--cas-gal-text);
+  line-height: 1.25;
+}
+
+#cas-gallery .cas-gal-ycard-stats {
+  font-size: 13px;
+  color: var(--cas-gal-text);
+  opacity: 0.88;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+
+#cas-gallery .cas-gal-ycard-costars {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--cas-gal-border);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+#cas-gallery .cas-gal-costar-label {
+  font-size: 12px;
+  color: var(--cas-gal-muted);
+  margin-right: 2px;
+}
+
+#cas-gallery .cas-gal-costar-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 10px;
+  border: 1px solid var(--cas-gal-border) !important;
+  background-color: var(--cas-gal-bg) !important;
+  color: var(--cas-gal-text) !important;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+#cas-gallery .cas-gal-costar-item:hover {
+  border-color: var(--cas-gal-accent) !important;
+}
+
+#cas-gallery .cas-gal-costar-ava {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 1px solid var(--cas-gal-border);
+}
+
+#cas-gallery .cas-gal-costar-ava .cas-gal-monogram {
+  font-size: 11px;
+}
+
+#cas-gallery .cas-gal-costar-text {
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+#cas-gallery .cas-gal-costar-text b {
+  font-weight: 600;
+}
+
+#cas-gallery .cas-gal-costar-text span {
+  color: var(--cas-gal-muted);
+  margin-left: 4px;
+}
+
+/* 空状态提示 */
+#cas-gallery .cas-gal-empty-state {
+  text-align: center;
+  padding: 56px 20px;
+  color: var(--cas-gal-muted);
+  font-size: 13.5px;
+  line-height: 1.65;
+}
+
+/* 平板与 360px 手机端深度适配 */
+@media (max-width: 760px) {
+  #cas-gallery .cas-gal-month-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #cas-gallery .cas-gal-week-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  #cas-gallery {
+    width: calc(var(--cas-gal-vw, 100vw) - 12px);
+    height: calc(var(--cas-gal-vh, 100vh) - 16px);
+    max-height: calc(var(--cas-gal-vh, 100vh) - 16px);
+    border-radius: 16px;
+  }
+
+  #cas-gallery .cas-gal-header {
+    padding: 11px 12px 10px;
+    gap: 8px;
+  }
+
+  #cas-gallery .cas-gal-title {
+    font-size: 15.5px;
+  }
+
+  #cas-gallery .cas-gal-export-btn {
+    height: 31px;
+    padding: 0 11px;
+    font-size: 12px;
+  }
+
+  #cas-gallery .cas-gal-close-btn {
+    width: 31px;
+    height: 31px;
+  }
+
+  #cas-gallery .cas-gal-toolbar {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  #cas-gallery .cas-gal-seg {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  #cas-gallery .cas-gal-seg-btn {
+    padding: 0 6px;
+    font-size: 12px;
+    text-align: center;
+  }
+
+  #cas-gallery .cas-gal-controls-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  #cas-gallery .cas-gal-stage {
+    padding: 12px 12px 18px;
+  }
+
+  /* 360px 窄屏采用 2×6 舒展肖像画卡，每张宽约 160px，角色名完整不挤字 */
+  #cas-gallery .cas-gal-month-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  #cas-gallery .cas-gal-hero {
+    padding: 12px;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  #cas-gallery .cas-gal-hero-portrait {
+    width: 68px;
+    min-height: 90px;
+  }
+
+  #cas-gallery .cas-gal-hero-name {
+    font-size: 17px;
+  }
+
+  #cas-gallery .cas-gal-hero-copy {
+    font-size: 12.5px;
+  }
+
+  #cas-gallery .cas-gal-mcard-name {
+    font-size: 14px;
+  }
+
+  #cas-gallery .cas-gal-mcard-meta {
+    font-size: 11px;
+  }
+
+  #cas-gallery .cas-gal-epigraph-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  #cas-gallery .cas-gal-ycard {
+    padding: 14px;
+  }
+
+  #cas-gallery .cas-gal-ycard-main {
+    gap: 12px;
+  }
+
+  #cas-gallery .cas-gal-ycard-portrait {
+    width: 84px;
+    min-height: 112px;
+  }
+
+  #cas-gallery .cas-gal-ycard-year {
+    font-size: 22px;
+  }
+
+  #cas-gallery .cas-gal-ycard-yearline {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  #cas-gallery .cas-gal-ycard-name {
+    font-size: 18px;
+  }
+
+  #cas-gallery .cas-gal-ycard-stats {
+    font-size: 12px;
+  }
+}

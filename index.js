@@ -70,6 +70,10 @@ import {
   openDailyGreeting,
   dismissDailyGreeting,
 } from './src/daily-greeting.js';
+import {
+  openCompanionGallery,
+  syncQuickGalleryLauncher,
+} from './src/gallery.js';
 
 (function initCompanionAssistant() {
   if (window.companion_assistant_loaded) return;
@@ -86,6 +90,14 @@ import {
       const link = document.createElement('link');
       link.rel = 'stylesheet';
       link.href = calCssHref;
+      document.head.appendChild(link);
+    }
+
+    const galCssHref = `${extensionWebPath}/styles-gallery.css`;
+    if (!document.querySelector(`link[href="${galCssHref}"]`)) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet';
+      link.href = galCssHref;
       document.head.appendChild(link);
     }
 
@@ -159,14 +171,43 @@ import {
     // 更新已删除记录条数角标
     refreshArchiveCountBadge();
 
-    // 同步魔法棒快捷菜单中的「陪伴日历」与「今日相逢」入口
-    syncQuickCalendarLauncher(() => {
-      syncSettingsToUI();
-      updateStatsUI();
-    });
+    // 同步魔法棒快捷菜单中的「陪伴日历」「时光画廊」与「今日相逢」入口
+    syncQuickCalendarLauncher(
+      () => {
+        syncSettingsToUI();
+        updateStatsUI();
+      },
+      (targetYear, reopenCalendar) => {
+        openCompanionGallery({
+          ...getGalleryCallbacks(),
+          initialYear: targetYear,
+          onBack: reopenCalendar,
+          backLabel: '返回日历',
+        });
+      }
+    );
+    syncQuickGalleryLauncher(getGalleryCallbacks());
     syncQuickSerendipityLauncher((targetAvatar, onBack, backLabel) => {
       openCharacterFootprint(targetAvatar, onBack, backLabel);
     });
+  }
+
+  /**
+   * 统一构建「时光画廊」所需的回调集合（设置同步、单人足迹跳转、海报高清预览）
+   */
+  function getGalleryCallbacks() {
+    return {
+      onSettingsSync: () => {
+        syncSettingsToUI();
+        updateStatsUI();
+      },
+      onOpenFootprint: (targetAvatar, onBack, backLabel) => {
+        openCharacterFootprint(targetAvatar, onBack, backLabel);
+      },
+      showPreview: (dataUrl, filename, isGlobal) => {
+        showPreviewModal(dataUrl, filename, isGlobal);
+      },
+    };
   }
 
   /**
@@ -648,14 +689,26 @@ import {
     // 初始化自定义调色器系统
     initColorPickerSystem(() => regenerateCurrentStylePreview(''));
 
-    // 6. 陪伴日历与「今日相逢」按钮
+    // 6. 陪伴日历、「时光画廊」与「今日相逢」按钮
     $('#cas-open-calendar').on('click', () => {
       openCompanionCalendar({
         onSettingsSync: () => {
           syncSettingsToUI();
           updateStatsUI();
         },
+        onOpenGallery: (targetYear, reopenCalendar) => {
+          openCompanionGallery({
+            ...getGalleryCallbacks(),
+            initialYear: targetYear,
+            onBack: reopenCalendar,
+            backLabel: '返回日历',
+          });
+        },
       });
+    });
+
+    $('#cas-open-gallery').on('click', () => {
+      openCompanionGallery(getGalleryCallbacks());
     });
 
     $('#cas-open-serendipity').on('click', () => {
@@ -666,7 +719,7 @@ import {
       });
     });
 
-    // 7. 全局陪伴排行榜（支持弹窗内去重开关联动 + 点击任意角色直达单人「相伴足迹」并原位返回）
+    // 7. 全局陪伴排行榜（支持弹窗内去重开关联动 + 点击任意角色直达单人「相伴足迹」+ 一键打开「时光画廊」并原位返回）
     bindGlobalLeaderboardEvents(
       (dataUrl, filename, isGlobal) => {
         showPreviewModal(dataUrl, filename, isGlobal);
@@ -677,6 +730,13 @@ import {
       },
       (avatarKey, reopenLeaderboard) => {
         openCharacterFootprint(avatarKey, reopenLeaderboard, '返回排行');
+      },
+      (reopenLeaderboard) => {
+        openCompanionGallery({
+          ...getGalleryCallbacks(),
+          onBack: reopenLeaderboard,
+          backLabel: '返回排行',
+        });
       }
     );
 
@@ -711,10 +771,21 @@ import {
 
     $('#cas-quick-cal-toggle').on('change', function () {
       updateSettings({ showQuickCalendarBtn: $(this).is(':checked') });
-      syncQuickCalendarLauncher(() => {
-        syncSettingsToUI();
-        updateStatsUI();
-      });
+      syncQuickCalendarLauncher(
+        () => {
+          syncSettingsToUI();
+          updateStatsUI();
+        },
+        (targetYear, reopenCalendar) => {
+          openCompanionGallery({
+            ...getGalleryCallbacks(),
+            initialYear: targetYear,
+            onBack: reopenCalendar,
+            backLabel: '返回日历',
+          });
+        }
+      );
+      syncQuickGalleryLauncher(getGalleryCallbacks());
       syncQuickSerendipityLauncher((targetAvatar, onBack, backLabel) => {
         openCharacterFootprint(targetAvatar, onBack, backLabel);
       });
@@ -966,10 +1037,21 @@ import {
       // 延迟重试一次魔法棒菜单挂载与主题重采样（兼容自定义美化 CSS 异步渲染完成后的实景取色）
       setTimeout(() => {
         syncHostThemeVars();
-        syncQuickCalendarLauncher(() => {
-          syncSettingsToUI();
-          updateStatsUI();
-        });
+        syncQuickCalendarLauncher(
+          () => {
+            syncSettingsToUI();
+            updateStatsUI();
+          },
+          (targetYear, reopenCalendar) => {
+            openCompanionGallery({
+              ...getGalleryCallbacks(),
+              initialYear: targetYear,
+              onBack: reopenCalendar,
+              backLabel: '返回日历',
+            });
+          }
+        );
+        syncQuickGalleryLauncher(getGalleryCallbacks());
         syncQuickSerendipityLauncher((targetAvatar, onBack, backLabel) => {
           openCharacterFootprint(targetAvatar, onBack, backLabel);
         });

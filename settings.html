@@ -72,8 +72,11 @@
             <input id="cas-global-stats" type="button" class="menu_button cas-btn-secondary" value="全局陪伴排行" />
           </div>
           <div class="cas-primary-actions">
+            <button id="cas-open-gallery" type="button" class="menu_button cas-btn-secondary">
+              <i class="fa-regular fa-images"></i> 时光画廊
+            </button>
             <button id="cas-open-serendipity" type="button" class="menu_button cas-btn-secondary cas-seren-entry-btn">
-              <i class="fa-solid fa-wand-magic-sparkles"></i> 今日相逢 · 此刻去见谁
+              <i class="fa-solid fa-wand-magic-sparkles"></i> 今日相逢
             </button>
           </div>
         </div>
@@ -183,6 +186,9 @@
       <div class="cas-global-header">
         <div class="cas-global-title"><i class="fa-solid fa-crown cas-global-title-icon"></i><span>陪伴排行</span></div>
         <div class="cas-global-actions">
+          <button type="button" id="cas-global-gallery-btn" class="cas-circle-icon-btn" title="打开时光画廊（周/月/年主角展示）">
+            <i class="fa-regular fa-images"></i>
+          </button>
           <button type="button" id="cas-global-refresh-btn" class="cas-circle-icon-btn" title="重新校验全库角色存档">
             <i class="fa-solid fa-arrows-rotate"></i>
           </button>
@@ -263,8 +269,8 @@
 
         <div class="cas-setting-row">
           <div class="cas-setting-text">
-            <label class="cas-setting-name" for="cas-quick-cal-toggle">快捷菜单显示「陪伴日历 / 今日相逢」</label>
-            <div class="cas-setting-desc">在聊天输入框左侧的扩展魔法棒菜单中显示陪伴日历与今日相逢快捷入口。</div>
+            <label class="cas-setting-name" for="cas-quick-cal-toggle">快捷菜单显示「陪伴日历 / 时光画廊 / 今日相逢」</label>
+            <div class="cas-setting-desc">在聊天输入框左侧的扩展魔法棒菜单中显示陪伴日历、时光画廊与今日相逢快捷入口。</div>
           </div>
           <label class="cas-switch">
             <input type="checkbox" id="cas-quick-cal-toggle">

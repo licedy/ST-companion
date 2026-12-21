@@ -20,6 +20,15 @@ import {
 } from './scanner.js';
 import { escapeHtml } from './date-utils.js';
 
+function formatRankWordsParts(words) {
+  const w = Number.isFinite(Number(words)) ? Math.max(0, Math.round(Number(words))) : 0;
+  if (w >= 10000) {
+    const val = (w / 10000).toFixed(w >= 100000 ? 1 : 2);
+    return { value: val, unit: '万字' };
+  }
+  return { value: String(w), unit: '字' };
+}
+
 export function renderGlobalLeaderboardList(dataList, tab, preserveScroll = false) {
   const $ = window.jQuery;
   const $list = $('#cas-global-list');
@@ -41,7 +50,7 @@ export function renderGlobalLeaderboardList(dataList, tab, preserveScroll = fals
   const sorted = dataList.slice().sort((a, b) => {
     if (tab === 'messages') return b.messages - a.messages || b.days - a.days;
     if (tab === 'days') return b.days - a.days || b.messages - a.messages;
-    if (tab === 'size') return b.sizeRaw - a.sizeRaw || b.messages - a.messages;
+    if (tab === 'words' || tab === 'size') return (b.words || 0) - (a.words || 0) || b.messages - a.messages;
     return 0;
   });
 
@@ -63,9 +72,9 @@ export function renderGlobalLeaderboardList(dataList, tab, preserveScroll = fals
         }
       }
       descHtml = `初遇 ${firstMeetStr}`;
-    } else if (tab === 'size') {
-      const parts = String(stat.formattedSize || '0 B').split(' ');
-      valueHtml = `${parts[0] || '0'} <span class="cas-rank-unit">${parts[1] || 'B'}</span>`;
+    } else if (tab === 'words' || tab === 'size') {
+      const wp = formatRankWordsParts(stat.words);
+      valueHtml = `${wp.value} <span class="cas-rank-unit">${wp.unit}</span>`;
       descHtml = `${stat.messages} 条对话`;
     }
 
@@ -106,7 +115,7 @@ export async function generateGlobalShareImage(dataList, tab) {
   const sorted = dataList.slice().sort((a, b) => {
     if (tab === 'messages') return b.messages - a.messages || b.days - a.days;
     if (tab === 'days') return b.days - a.days || b.messages - a.messages;
-    if (tab === 'size') return b.sizeRaw - a.sizeRaw || b.messages - a.messages;
+    if (tab === 'words' || tab === 'size') return (b.words || 0) - (a.words || 0) || b.messages - a.messages;
     return 0;
   });
   const topList = sorted.slice(0, 5);
@@ -138,7 +147,7 @@ export async function generateGlobalShareImage(dataList, tab) {
 
   let tabName = '对话总数';
   if (tab === 'days') tabName = '相伴天数';
-  if (tab === 'size') tabName = '回忆大小';
+  if (tab === 'words' || tab === 'size') tabName = '字数统计';
 
   ctx.fillStyle = accentColor;
   ctx.font = `900 ${23 * scaleFactor}px "Font Awesome 6 Free", "Font Awesome 5 Free", "FontAwesome"`;
@@ -288,9 +297,9 @@ export async function generateGlobalShareImage(dataList, tab) {
         }
       }
       descStr = `初遇 ${firstMeetStr}`;
-    } else if (tab === 'size') {
-      const sp = String(stat.formattedSize || '0 B').split(' ');
-      valueStr = sp[0] || '0'; unitStr = sp[1] || 'B'; descStr = `${stat.messages} 条对话`;
+    } else if (tab === 'words' || tab === 'size') {
+      const wp = formatRankWordsParts(stat.words);
+      valueStr = wp.value; unitStr = wp.unit; descStr = `${stat.messages} 条对话`;
     }
 
     const textX = avatarX + avatarSize + 16 * scaleFactor;
@@ -515,7 +524,7 @@ export function bindGlobalLeaderboardEvents(showPreviewCallback, onSettingsSync 
     renderGlobalLeaderboardList(nextData, getActiveTab(), false);
   });
 
-  // Tab 切换（对话总数 / 相伴天数 / 回忆大小）
+  // Tab 切换（对话总数 / 相伴天数 / 字数统计）
   $('#cas-global-modal').on('click', '.cas-tab', function () {
     if ($(this).hasClass('active')) return;
     $('.cas-tab').removeClass('active');

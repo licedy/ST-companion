@@ -3,7 +3,7 @@
 export const EXTENSION_KEY = 'companion_assistant';
 export const LEGACY_EXTENSION_KEY = 'chat-companion-stats';
 export const PLUGIN_DISPLAY_NAME = '陪伴助手';
-export const PLUGIN_VERSION = '2.3.0';
+export const PLUGIN_VERSION = '2.3.1';
 
 export const BACKUP_TYPE = 'companion-assistant-backup';
 export const LEGACY_BACKUP_TYPE = 'chat-companion-stats-backup';

@@ -6,7 +6,7 @@
     "js": "index.js",
     "css": "styles.css",
     "author": "个人自用整合（来源：Junejulyz / ichiko00）",
-    "version": "2.3.0",
+    "version": "2.3.1",
     "description": "记录你与角色的聊天楼数、字数、陪伴天数与每日日历足迹，支持分支/楼层去重与 TauriTavern 跨端同步",
     "homePage": "https://github.com/licedy/chat-stats"
 }

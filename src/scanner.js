@@ -1511,6 +1511,7 @@ function buildSingleCharLeaderboardEntry(char, charCache, settings) {
         avatarKey: char.avatar,
         avatar: getCharacterAvatarUrlByFile(char.avatar),
         messages: res.messageCount,
+        words: Number.isFinite(res.wordCount) ? Math.max(0, Math.round(res.wordCount)) : 0,
         days: res.days,
         sizeRaw: res.totalSizeBytes,
         formattedSize: res.formattedSize,
@@ -1544,11 +1545,15 @@ function buildSingleCharLeaderboardEntry(char, charCache, settings) {
     : (charCache.et ? new Date(charCache.et) : null);
   earliest = mergeArchiveFirstMet(char.avatar, earliest, false);
 
+  const ratio = (Number.isFinite(charCache?.wordRatio) && charCache.wordRatio > 0) ? charCache.wordRatio : 32.5;
+  const estWords = Math.max(0, Math.round((bytes / 1024) * ratio));
+
   return {
     name: char.name || charCache.name || '未知角色',
     avatarKey: char.avatar,
     avatar: getCharacterAvatarUrlByFile(char.avatar),
     messages: msgs,
+    words: estWords,
     days: earliest ? calcCompanionshipDays(earliest) : 0,
     sizeRaw: bytes,
     formattedSize: formatBytes(bytes),
@@ -1590,12 +1595,16 @@ function appendDeletedCharactersToLeaderboard(statsList, liveAvatarSet, settings
       earliest = new Date(rec.fm);
     }
     if (totalMessages <= 1) continue;
+    const cCache = getSyncCache().chars?.[avatar];
+    const ratio = (Number.isFinite(cCache?.wordRatio) && cCache.wordRatio > 0) ? cCache.wordRatio : 32.5;
+    const estWords = Math.max(0, Math.round((totalBytes / 1024) * ratio));
     statsList.push({
       name: rec.name || avatar.replace(/\.png$/i, ''),
       avatarKey: avatar,
       avatar: null,
       deleted: true,
       messages: totalMessages,
+      words: estWords,
       days: earliest ? calcCompanionshipDays(earliest) : 0,
       sizeRaw: totalBytes,
       formattedSize: formatBytes(totalBytes),
@@ -1610,7 +1619,7 @@ function isCharReadyForLeaderboard(char, cEntry) {
   return (
     isValidEmptyEntry(cEntry) ||
     isValidV3Summary(cEntry.summary) ||
-    Boolean(isValidV3LbSnap(cEntry.lbSnap) && (cEntry.lbSnap.fileCount || 0) <= 1)
+    Boolean(isValidV3LbSnap(cEntry.lbSnap) && (cEntry.lbSnap.fileCount || 0) <= 1 && !cEntry.lbSnap.raw?.active)
   );
 }
 
@@ -1788,7 +1797,8 @@ export async function scanGlobalLeaderboard(optionsOrOnProgress = null) {
             const filesSig = charCache.lbSnap.filesSig;
             const crossSig = charCache.lbSnap.crossSig;
 
-            if (liveChats.length >= 2 && (forceRefresh || !isSummaryMatchingSigs(charCache.summary, filesSig, crossSig))) {
+            const needsExactSummary = liveChats.length >= 2 || Boolean(charCache.lbSnap.raw?.active);
+            if (needsExactSummary && (forceRefresh || !isSummaryMatchingSigs(charCache.summary, filesSig, crossSig))) {
               const totalBytes = liveChats.reduce((s, c) => s + parseFileSizeToBytes(c?.file_size), 0);
               multiFileJobs.push({ char, idx, rawChats, curStamp, curHint, totalBytes, wasAlreadyCounted });
             } else {
